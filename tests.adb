@@ -49,9 +49,9 @@ procedure Tests is
    procedure Print_Result (Passed : Boolean; Message : String := "") is
    begin
       if Passed then
-         Put_Line("     PASS" & (if Message /= "" then " - " & Message else "")
+         Put_Line("     PASS" & (if Message /= "" then " - " & Message else ""));
       else
-         Put_Line("     FAIL" & (if Message /= "" then " - " & Message else "")
+         Put_Line("     FAIL" & (if Message /= "" then " - " & Message else ""));
       end if;
    end Print_Result;
 
@@ -93,7 +93,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E)
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_IPv4_Conversion;
 
    -- ========================================================================
@@ -107,7 +107,7 @@ procedure Tests is
       -- 2.1: Test valid prefix (length <= 32)
       Print_Assertion("2.1 Assert Is_Valid_Prefix(Address => 0, Length => 24) = True");
       declare
-         Result : Boolean := Is_Valid_Prefix((Address => 0, Length => 24)
+         Result : Boolean := Is_Valid_Prefix(Prefix'(Address => 0, Length => 24));
       begin
          Assert (Result = True, "Is_Valid_Prefix failed for valid prefix");
          Print_Result(True, "Is_Valid_Prefix(Address => 0, Length => 24) = " & Result'Image);
@@ -116,7 +116,7 @@ procedure Tests is
       -- 2.2: Test invalid prefix (length > 32)
       Print_Assertion("2.2 Assert Is_Valid_Prefix(Address => 0, Length => 33) = False");
       declare
-         Result : Boolean := Is_Valid_Prefix((Address => 0, Length => 33)
+         Result : Boolean := Is_Valid_Prefix(Prefix'(Address => 0, Length => 33));
       begin
          Assert (Result = False, "Is_Valid_Prefix failed for invalid prefix");
          Print_Result(True, "Is_Valid_Prefix(Address => 0, Length => 33) = " & Result'Image);
@@ -125,14 +125,14 @@ procedure Tests is
       -- 2.3: Test edge case (length = 0)
       Print_Assertion("2.3 Assert Is_Valid_Prefix(Address => 0, Length => 0) = True");
       declare
-         Result : Boolean := Is_Valid_Prefix((Address => 0, Length => 0)
+         Result : Boolean := Is_Valid_Prefix(Prefix'(Address => 0, Length => 0));
       begin
          Assert (Result = True, "Is_Valid_Prefix failed for length = 0");
          Print_Result(True, "Is_Valid_Prefix(Address => 0, Length => 0) = " & Result'Image);
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E)
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Prefix_Validation;
 
    -- ========================================================================
@@ -146,7 +146,7 @@ procedure Tests is
       -- 3.1: Test overlapping prefixes (same base)
       Print_Assertion("3.1 Assert Prefixes_Overlap((0, 24), (0, 16)) = True");
       declare
-         Result : Boolean := Prefixes_Overlap((Address => 0, Length => 24), (Address => 0, Length => 16)
+         Result : Boolean := Prefixes_Overlap(Prefix'(Address => 0, Length => 24), Prefix'(Address => 0, Length => 16));
       begin
          Assert (Result = True, "Prefixes_Overlap failed for overlapping prefixes");
          Print_Result(True, "Prefixes_Overlap((0, 24), (0, 16)) = " & Result'Image);
@@ -155,7 +155,7 @@ procedure Tests is
       -- 3.2: Test non-overlapping prefixes
       Print_Assertion("3.2 Assert Prefixes_Overlap((0, 24), (16#1000000#, 24)) = False");
       declare
-         Result : Boolean := Prefixes_Overlap((Address => 0, Length => 24), (Address => 16#1000000#, Length => 24)
+         Result : Boolean := Prefixes_Overlap(Prefix'(Address => 0, Length => 24), Prefix'(Address => 16#1000000#, Length => 24));
       begin
          Assert (Result = False, "Prefixes_Overlap failed for non-overlapping prefixes");
          Print_Result(True, "Prefixes_Overlap((0, 24), (16#1000000#, 24)) = " & Result'Image);
@@ -164,14 +164,14 @@ procedure Tests is
       -- 3.3: Test edge case (identical prefixes)
       Print_Assertion("3.3 Assert Prefixes_Overlap((0, 24), (0, 24)) = True");
       declare
-         Result : Boolean := Prefixes_Overlap((Address => 0, Length => 24), (Address => 0, Length => 24)
+         Result : Boolean := Prefixes_Overlap(Prefix'(Address => 0, Length => 24), Prefix'(Address => 0, Length => 24));
       begin
          Assert (Result = True, "Prefixes_Overlap failed for identical prefixes");
          Print_Result(True, "Prefixes_Overlap((0, 24), (0, 24)) = " & Result'Image);
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E)
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Prefix_Overlap;
 
    -- ========================================================================
@@ -210,7 +210,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E)
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Extract_Bits;
 
    -- ========================================================================
@@ -226,7 +226,7 @@ procedure Tests is
       declare
          Single_Entry : Routing_Table(1..1);
       begin
-         Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)
+         Single_Entry(1) := Routing_Entry'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
          declare
             Result : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
          begin
@@ -239,7 +239,7 @@ procedure Tests is
       declare
          Single_Entry : Routing_Table(1..1);
       begin
-         Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)
+         Single_Entry(1) := Routing_Entry'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
          declare
             Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
             Result : Routing_Info := Lookup(Trie, 0);
@@ -254,7 +254,7 @@ procedure Tests is
          declare
             Single_Entry : Routing_Table(1..1);
          begin
-            Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)
+            Single_Entry(1) := Routing_Entry'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
             declare
                Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
                Result : Routing_Info := Lookup(Trie, 16#FFFFFFFF#);
@@ -269,7 +269,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E)
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Basic_Routing_Table;
 
    -- ========================================================================
@@ -285,9 +285,9 @@ procedure Tests is
       declare
          Multiple_Entries : Routing_Table(1..3);
       begin
-         Multiple_Entries(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)
-         Multiple_Entries(2) := (Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1)
-         Multiple_Entries(3) := (Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2)
+         Multiple_Entries(1) := Routing_Entry'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         Multiple_Entries(2) := Routing_Entry'(Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1));
+         Multiple_Entries(3) := Routing_Entry'(Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2));
          declare
             Result : Lulea_Trie := Build_Lulea_Trie(Multiple_Entries);
          begin
@@ -300,19 +300,19 @@ procedure Tests is
       declare
          Multiple_Entries : Routing_Table(1..3);
       begin
-         Multiple_Entries(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)
-         Multiple_Entries(2) := (Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1)
-         Multiple_Entries(3) := (Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2)
+         Multiple_Entries(1) := Routing_Entry'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         Multiple_Entries(2) := Routing_Entry'(Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1));
+         Multiple_Entries(3) := Routing_Entry'(Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2));
          declare
             Trie : Lulea_Trie := Build_Lulea_Trie(Multiple_Entries);
-            Result : Routing_Info := Lookup(Trie, String_To_IPv4("192.168.1.1")
+            Result : Routing_Info := Lookup(Trie, String_To_IPv4("192.168.1.1"));
          begin
             Print_Result(True, "Lookup(trie, 192.168.1.1) succeeds with multiple entries");
          end;
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E)
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Multiple_Entries_Routing_Table;
 
    -- ========================================================================
@@ -329,7 +329,7 @@ procedure Tests is
          Large_Table : Routing_Table(1 .. 100);
       begin
          for I in 1 .. 100 loop
-            Large_Table(I) := (Prefix => (Address => IPv4_Address(I * 16#100000#), Length => 24), Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I)
+            Large_Table(I) := Routing_Entry'(Prefix => (Address => IPv4_Address(I * 16#100000#), Length => 24), Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I));
          end loop;
          declare
             Result : Lulea_Trie := Build_Lulea_Trie(Large_Table);
@@ -344,7 +344,7 @@ procedure Tests is
          Large_Table : Routing_Table(1 .. 100);
       begin
          for I in 1 .. 100 loop
-            Large_Table(I) := (Prefix => (Address => IPv4_Address(I * 16#100000#), Length => 24), Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I)
+            Large_Table(I) := Routing_Entry'(Prefix => (Address => IPv4_Address(I * 16#100000#), Length => 24), Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I));
          end loop;
          declare
             Trie : Lulea_Trie := Build_Lulea_Trie(Large_Table);
@@ -361,7 +361,7 @@ procedure Tests is
          Large_Table : Routing_Table(1 .. 10);
       begin
          for I in 1 .. 10 loop
-            Large_Table(I) := (Prefix => (Address => IPv4_Address(I * 16#1000000#), Length => 24), Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I)
+            Large_Table(I) := Routing_Entry'(Prefix => (Address => IPv4_Address(I * 16#1000000#), Length => 24), Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I));
          end loop;
          declare
             Trie : Lulea_Trie := Build_Lulea_Trie(Large_Table);
@@ -379,7 +379,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E)
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Performance;
 
    -- ========================================================================
