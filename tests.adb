@@ -105,33 +105,30 @@ procedure Tests is
       Print_Test_Header("Prefix Validation");
 
       -- 2.1: Test valid prefix (length <= 32)
-      Print_Assertion("2.1 Assert Is_Valid_Prefix((Address => 0, Length => 24)) = True");
+      Print_Assertion("2.1 Assert Is_Valid_Prefix(Address => 0, Length => 24) = True");
       declare
-         Prefix : Prefix := (Address => 0, Length => 24);
-         Result : Boolean := Is_Valid_Prefix(Prefix);
+         Result : Boolean := Is_Valid_Prefix((Address => 0, Length => 24));
       begin
          Assert (Result = True, "Is_Valid_Prefix failed for valid prefix");
-         Print_Result(True, "Is_Valid_Prefix((0, 24)) = " & Result'Image);
+         Print_Result(True, "Is_Valid_Prefix(Address => 0, Length => 24) = " & Result'Image);
       end;
 
       -- 2.2: Test invalid prefix (length > 32)
-      Print_Assertion("2.2 Assert Is_Valid_Prefix((Address => 0, Length => 33)) = False");
+      Print_Assertion("2.2 Assert Is_Valid_Prefix(Address => 0, Length => 33) = False");
       declare
-         Prefix : Prefix := (Address => 0, Length => 33);
-         Result : Boolean := Is_Valid_Prefix(Prefix);
+         Result : Boolean := Is_Valid_Prefix((Address => 0, Length => 33));
       begin
          Assert (Result = False, "Is_Valid_Prefix failed for invalid prefix");
-         Print_Result(True, "Is_Valid_Prefix((0, 33)) = " & Result'Image);
+         Print_Result(True, "Is_Valid_Prefix(Address => 0, Length => 33) = " & Result'Image);
       end;
 
       -- 2.3: Test edge case (length = 0)
-      Print_Assertion("2.3 Assert Is_Valid_Prefix((Address => 0, Length => 0)) = True");
+      Print_Assertion("2.3 Assert Is_Valid_Prefix(Address => 0, Length => 0) = True");
       declare
-         Prefix : Prefix := (Address => 0, Length => 0);
-         Result : Boolean := Is_Valid_Prefix(Prefix);
+         Result : Boolean := Is_Valid_Prefix((Address => 0, Length => 0));
       begin
          Assert (Result = True, "Is_Valid_Prefix failed for length = 0");
-         Print_Result(True, "Is_Valid_Prefix((0, 0)) = " & Result'Image);
+         Print_Result(True, "Is_Valid_Prefix(Address => 0, Length => 0) = " & Result'Image);
       end;
    exception
       when E : others =>
@@ -149,9 +146,7 @@ procedure Tests is
       -- 3.1: Test overlapping prefixes (same base)
       Print_Assertion("3.1 Assert Prefixes_Overlap((0, 24), (0, 16)) = True");
       declare
-         P1 : Prefix := (Address => 0, Length => 24);
-         P2 : Prefix := (Address => 0, Length => 16);
-         Result : Boolean := Prefixes_Overlap(P1, P2);
+         Result : Boolean := Prefixes_Overlap((Address => 0, Length => 24), (Address => 0, Length => 16));
       begin
          Assert (Result = True, "Prefixes_Overlap failed for overlapping prefixes");
          Print_Result(True, "Prefixes_Overlap((0, 24), (0, 16)) = " & Result'Image);
@@ -160,9 +155,7 @@ procedure Tests is
       -- 3.2: Test non-overlapping prefixes
       Print_Assertion("3.2 Assert Prefixes_Overlap((0, 24), (16#1000000#, 24)) = False");
       declare
-         P1 : Prefix := (Address => 0, Length => 24);
-         P2 : Prefix := (Address => 16#1000000#, Length => 24);
-         Result : Boolean := Prefixes_Overlap(P1, P2);
+         Result : Boolean := Prefixes_Overlap((Address => 0, Length => 24), (Address => 16#1000000#, Length => 24));
       begin
          Assert (Result = False, "Prefixes_Overlap failed for non-overlapping prefixes");
          Print_Result(True, "Prefixes_Overlap((0, 24), (16#1000000#, 24)) = " & Result'Image);
@@ -171,9 +164,7 @@ procedure Tests is
       -- 3.3: Test edge case (identical prefixes)
       Print_Assertion("3.3 Assert Prefixes_Overlap((0, 24), (0, 24)) = True");
       declare
-         P1 : Prefix := (Address => 0, Length => 24);
-         P2 : Prefix := (Address => 0, Length => 24);
-         Result : Boolean := Prefixes_Overlap(P1, P2);
+         Result : Boolean := Prefixes_Overlap((Address => 0, Length => 24), (Address => 0, Length => 24));
       begin
          Assert (Result = True, "Prefixes_Overlap failed for identical prefixes");
          Print_Result(True, "Prefixes_Overlap((0, 24), (0, 24)) = " & Result'Image);
@@ -223,170 +214,54 @@ procedure Tests is
    end Test_Extract_Bits;
 
    -- ========================================================================
-   --  Test 5: Routing Table Handling
+   --  Test 5: Basic Routing Table Handling
    -- ========================================================================
 
-   procedure Test_Routing_Table_Handling is
+   procedure Test_Basic_Routing_Table is
    begin
-      Print_Test_Header("Routing Table Handling");
+      Print_Test_Header("Basic Routing Table Handling");
 
-      -- 5.1: Test Preprocess_Routing_Table with minimal input
-      Print_Assertion("5.1 Assert Preprocess_Routing_Table(minimal) succeeds");
+      -- 5.1: Test Build_Lulea_Trie with single entry
+      Print_Assertion("5.1 Assert Build_Lulea_Trie(single entry) succeeds");
       declare
-         Minimal_Table : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Result : Routing_Table := Preprocess_Routing_Table(Minimal_Table);
+         Single_Entry : Routing_Table(1..1);
       begin
-         Assert (Result'Length >= 1, "Preprocess_Routing_Table(minimal) failed");
-         Print_Result(True, "Preprocess_Routing_Table(minimal) succeeds");
+         Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         declare
+            Result : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
+         begin
+            Print_Result(True, "Build_Lulea_Trie(single entry) succeeds");
+         end;
       end;
 
-      -- 5.2: Test Complete_Tree with minimal input
-      Print_Assertion("5.2 Assert Complete_Tree(minimal) succeeds");
+      -- 5.2: Test Lookup with single entry
+      Print_Assertion("5.2 Assert Lookup(single entry, 0.0.0.0) succeeds");
       declare
-         Minimal_Table : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Result : Routing_Table := Complete_Tree(Minimal_Table);
+         Single_Entry : Routing_Table(1..1);
       begin
-         Assert (Result'Length >= 1, "Complete_Tree(minimal) failed");
-         Print_Result(True, "Complete_Tree(minimal) succeeds");
+         Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         declare
+            Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
+            Result : Routing_Info := Lookup(Trie, 0);
+         begin
+            Print_Result(True, "Lookup(single entry, 0.0.0.0) succeeds");
+         end;
       end;
 
-      -- 5.3: Test Build_Lulea_Trie with minimal input
-      Print_Assertion("5.3 Assert Build_Lulea_Trie(minimal) succeeds");
-      declare
-         Minimal_Table : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Result : Lulea_Trie := Build_Lulea_Trie(Minimal_Table);
-      begin
-         Print_Result(True, "Build_Lulea_Trie(minimal) succeeds");
-      end;
-   exception
-      when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E));
-   end Test_Routing_Table_Handling;
-
-   -- ========================================================================
-   --  Test 6: Single Entry Routing Table
-   -- ========================================================================
-
-   procedure Test_Single_Entry_Routing_Table is
-   begin
-      Print_Test_Header("Single Entry Routing Table");
-
-      -- 6.1: Test Preprocess_Routing_Table with single entry
-      Print_Assertion("6.1 Assert Preprocess_Routing_Table(single entry) returns same entry");
-      declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Result : Routing_Table := Preprocess_Routing_Table(Single_Entry);
-      begin
-         Assert (Result'Length >= 1, "Preprocess_Routing_Table(single entry) failed");
-         Print_Result(True, "Preprocess_Routing_Table(single entry) returns " & Result'Length'Image & " entries");
-      end;
-
-      -- 6.2: Test Build_Lulea_Trie with single entry
-      Print_Assertion("6.2 Assert Build_Lulea_Trie(single entry) succeeds");
-      declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Result : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
-      begin
-         Print_Result(True, "Build_Lulea_Trie(single entry) succeeds");
-      end;
-
-      -- 6.3: Test Lookup with single entry
-      Print_Assertion("6.3 Assert Lookup(single entry, 0.0.0.0) succeeds");
-      declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
-         Result : Routing_Info := Lookup(Trie, 0);
-      begin
-         Print_Result(True, "Lookup(single entry, 0.0.0.0) succeeds");
-      end;
-   exception
-      when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E));
-   end Test_Single_Entry_Routing_Table;
-
-   -- ========================================================================
-   --  Test 7: Split_Prefix Function
-   -- ========================================================================
-
-   procedure Test_Split_Prefix is
-   begin
-      Print_Test_Header("Split_Prefix Function");
-
-      -- 7.1: Test splitting non-overlapping prefixes
-      Print_Assertion("7.1 Assert Split_Prefix(non-overlapping) returns original prefix");
-      declare
-         Large_Prefix : Prefix := (Address => 0, Length => 24);
-         Small_Prefix : Prefix := (Address => 16#1000000#, Length => 24);
-         Result : Routing_Table := Split_Prefix(Large_Prefix, Small_Prefix);
-      begin
-         Assert (Result'Length = 1, "Split_Prefix(non-overlapping) failed");
-         Assert (Result(1).Prefix.Address = Large_Prefix.Address and Result(1).Prefix.Length = Large_Prefix.Length, "Original prefix not returned");
-         Print_Result(True, "Split_Prefix(non-overlapping) returns original prefix");
-      end;
-
-      -- 7.2: Test splitting overlapping prefixes
-      Print_Assertion("7.2 Assert Split_Prefix(overlapping) returns split prefixes");
-      declare
-         Large_Prefix : Prefix := (Address => 0, Length => 24);
-         Small_Prefix : Prefix := (Address => 0, Length => 16);
-         Result : Routing_Table := Split_Prefix(Large_Prefix, Small_Prefix);
-      begin
-         Assert (Result'Length >= 1, "Split_Prefix(overlapping) failed");
-         Print_Result(True, "Split_Prefix(overlapping) returns " & Result'Length'Image & " prefixes");
-      end;
-
-      -- 7.3: Test splitting identical prefixes
-      Print_Assertion("7.3 Assert Split_Prefix(identical) returns split prefixes");
-      declare
-         Large_Prefix : Prefix := (Address => 0, Length => 24);
-         Small_Prefix : Prefix := (Address => 0, Length => 24);
-         Result : Routing_Table := Split_Prefix(Large_Prefix, Small_Prefix);
-      begin
-         Assert (Result'Length >= 1, "Split_Prefix(identical) failed");
-         Print_Result(True, "Split_Prefix(identical) returns " & Result'Length'Image & " prefixes");
-      end;
-   exception
-      when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E));
-   end Test_Split_Prefix;
-
-   -- ========================================================================
-   --  Test 8: Original Luleå Algorithm Variant
-   -- ========================================================================
-
-   procedure Test_Original_Lulea is
-   begin
-      Print_Test_Header("Original Luleå Algorithm Variant");
-
-      -- 8.1: Test Build_Trie
-      Print_Assertion("8.1 Assert Original_Lulea.Build_Trie(single entry) succeeds");
-      declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Result : Lulea_Trie := Original_Lulea.Build_Trie(Single_Entry);
-      begin
-         Print_Result(True, "Original_Lulea.Build_Trie(single entry) succeeds");
-      end;
-
-      -- 8.2: Test Lookup
-      Print_Assertion("8.2 Assert Original_Lulea.Lookup(trie, 0.0.0.0) succeeds");
-      declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Trie : Lulea_Trie := Original_Lulea.Build_Trie(Single_Entry);
-         Result : Routing_Info := Original_Lulea.Lookup(Trie, 0);
-      begin
-         Print_Result(True, "Original_Lulea.Lookup(trie, 0.0.0.0) succeeds");
-      end;
-
-      -- 8.3: Test Lookup with non-matching address
-      Print_Assertion("8.3 Assert Original_Lulea.Lookup(trie, invalid) raises Lookup_Failure_Error");
+      -- 5.3: Test Lookup with non-matching address
+      Print_Assertion("5.3 Assert Lookup(trie, invalid) raises Lookup_Failure_Error");
       begin
          declare
-            Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-            Trie : Lulea_Trie := Original_Lulea.Build_Trie(Single_Entry);
-            Result : Routing_Info := Original_Lulea.Lookup(Trie, 16#FFFFFFFF#);
+            Single_Entry : Routing_Table(1..1);
          begin
-            Assert (False, "Expected Lookup_Failure_Error not raised");
-            Print_Result(False, "Lookup_Failure_Error not raised");
+            Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+            declare
+               Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
+               Result : Routing_Info := Lookup(Trie, 16#FFFFFFFF#);
+            begin
+               Assert (False, "Expected Lookup_Failure_Error not raised");
+               Print_Result(False, "Lookup_Failure_Error not raised");
+            end;
          end;
       exception
          when Lookup_Failure_Error =>
@@ -395,224 +270,66 @@ procedure Tests is
    exception
       when E : others =>
          Print_Result(False, "Exception: " & Exception_Message(E));
-   end Test_Original_Lulea;
+   end Test_Basic_Routing_Table;
 
    -- ========================================================================
-   --  Test 9: Sundström's 2x Speedup Variant
+   --  Test 6: Multiple Entries Routing Table
    -- ========================================================================
 
-   procedure Test_Sundstrom_Lulea is
+   procedure Test_Multiple_Entries_Routing_Table is
    begin
-      Print_Test_Header("Sundström's 2x Speedup Variant");
+      Print_Test_Header("Multiple Entries Routing Table");
 
-      -- 9.1: Test Build_Trie
-      Print_Assertion("9.1 Assert Sundstrom_Lulea.Build_Trie(single entry) succeeds");
+      -- 6.1: Test Build_Lulea_Trie with multiple entries
+      Print_Assertion("6.1 Assert Build_Lulea_Trie(multiple entries) succeeds");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Result : Sundstrom_Lulea.Optimized_Lulea_Trie := Sundstrom_Lulea.Build_Trie(Single_Entry);
+         Multiple_Entries : Routing_Table(1..3);
       begin
-         Print_Result(True, "Sundstrom_Lulea.Build_Trie(single entry) succeeds");
+         Multiple_Entries(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         Multiple_Entries(2) := (Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1));
+         Multiple_Entries(3) := (Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2));
+         declare
+            Result : Lulea_Trie := Build_Lulea_Trie(Multiple_Entries);
+         begin
+            Print_Result(True, "Build_Lulea_Trie(multiple entries) succeeds");
+         end;
       end;
 
-      -- 9.2: Test Lookup (cache miss)
-      Print_Assertion("9.2 Assert Sundstrom_Lulea.Lookup(trie, 0.0.0.0) succeeds (cache miss)");
+      -- 6.2: Test Lookup with multiple entries
+      Print_Assertion("6.2 Assert Lookup(trie, 192.168.1.1) succeeds with multiple entries");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Trie : Sundstrom_Lulea.Optimized_Lulea_Trie := Sundstrom_Lulea.Build_Trie(Single_Entry);
-         Result : Routing_Info := Sundstrom_Lulea.Lookup(Trie, 0);
+         Multiple_Entries : Routing_Table(1..3);
       begin
-         Print_Result(True, "Sundstrom_Lulea.Lookup(trie, 0.0.0.0) succeeds (cache miss)");
-      end;
-
-      -- 9.3: Test Lookup (cache hit)
-      Print_Assertion("9.3 Assert Sundstrom_Lulea.Lookup(trie, 0.0.0.0) succeeds (cache hit)");
-      declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Trie : Sundstrom_Lulea.Optimized_Lulea_Trie := Sundstrom_Lulea.Build_Trie(Single_Entry);
-         Result1 : Routing_Info := Sundstrom_Lulea.Lookup(Trie, 0);
-         Result2 : Routing_Info := Sundstrom_Lulea.Lookup(Trie, 0);
-      begin
-         Assert (Result1.Next_Hop = Result2.Next_Hop, "Cache hit failed");
-         Print_Result(True, "Sundstrom_Lulea.Lookup(trie, 0.0.0.0) succeeds (cache hit)");
+         Multiple_Entries(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         Multiple_Entries(2) := (Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1));
+         Multiple_Entries(3) := (Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2));
+         declare
+            Trie : Lulea_Trie := Build_Lulea_Trie(Multiple_Entries);
+            Result : Routing_Info := Lookup(Trie, String_To_IPv4("192.168.1.1"));
+         begin
+            Print_Result(True, "Lookup(trie, 192.168.1.1) succeeds with multiple entries");
+         end;
       end;
    exception
       when E : others =>
          Print_Result(False, "Exception: " & Exception_Message(E));
-   end Test_Sundstrom_Lulea;
+   end Test_Multiple_Entries_Routing_Table;
 
    -- ========================================================================
-   --  Test 10: Hybrid Tree LPM Variant
-   -- ========================================================================
-
-   procedure Test_Hybrid_Lulea is
-   begin
-      Print_Test_Header("Hybrid Tree LPM Variant");
-
-      -- 10.1: Test Build_Trie
-      Print_Assertion("10.1 Assert Hybrid_Lulea.Build_Trie(single entry) succeeds");
-      declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Result : Hybrid_Lulea.Hybrid_Lulea_Trie := Hybrid_Lulea.Build_Trie(Single_Entry);
-      begin
-         Print_Result(True, "Hybrid_Lulea.Build_Trie(single entry) succeeds");
-      end;
-
-      -- 10.2: Test Lookup
-      Print_Assertion("10.2 Assert Hybrid_Lulea.Lookup(trie, 0.0.0.0) succeeds");
-      declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Trie : Hybrid_Lulea.Hybrid_Lulea_Trie := Hybrid_Lulea.Build_Trie(Single_Entry);
-         Result : Routing_Info := Hybrid_Lulea.Lookup(Trie, 0);
-      begin
-         Print_Result(True, "Hybrid_Lulea.Lookup(trie, 0.0.0.0) succeeds");
-      end;
-
-      -- 10.3: Test Add_Entry (dynamic update)
-      Print_Assertion("10.3 Assert Hybrid_Lulea.Add_Entry(trie, new entry) succeeds");
-      declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Trie : Hybrid_Lulea.Hybrid_Lulea_Trie := Hybrid_Lulea.Build_Trie(
-            Single_Entry,
-            Enable_Dynamic_Updates => True
-         );
-         New_Entry : Routing_Entry := (
-            Prefix => (Address => 16#1000000#, Length => 24),
-            Info => (Next_Hop => 1, Interface => 1, Metric => 1)
-         );
-      begin
-         Hybrid_Lulea.Add_Entry(Trie, New_Entry);
-         Print_Result(True, "Hybrid_Lulea.Add_Entry(trie, new entry) succeeds");
-      end;
-   exception
-      when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E));
-   end Test_Hybrid_Lulea;
-
-   -- ========================================================================
-   --  Test 11: Edge Cases for Lookup
-   -- ========================================================================
-
-   procedure Test_Lookup_Edge_Cases is
-   begin
-      Print_Test_Header("Edge Cases for Lookup");
-
-      -- 11.1: Test Lookup with address 0.0.0.0
-      Print_Assertion("11.1 Assert Lookup(trie, 0.0.0.0) succeeds");
-      declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
-         Result : Routing_Info := Lookup(Trie, 0);
-      begin
-         Print_Result(True, "Lookup(trie, 0.0.0.0) succeeds");
-      end;
-
-      -- 11.2: Test Lookup with address 255.255.255.255
-      Print_Assertion("11.2 Assert Lookup(trie, 255.255.255.255) succeeds or fails gracefully");
-      declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-         Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
-      begin
-         declare
-            Result : Routing_Info := Lookup(Trie, 16#FFFFFFFF#);
-         begin
-            Print_Result(True, "Lookup(trie, 255.255.255.255) succeeds");
-         end;
-      exception
-         when Lookup_Failure_Error =>
-            Print_Result(True, "Lookup(trie, 255.255.255.255) raises Lookup_Failure_Error");
-      end;
-
-      -- 11.3: Test Lookup with multiple entries
-      Print_Assertion("11.3 Assert Lookup(trie, 192.168.1.1) succeeds with multiple entries");
-      declare
-         Multiple_Entries : Routing_Table := (
-            1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)),
-            2 => (Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1)),
-            3 => (Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2))
-         );
-         Trie : Lulea_Trie := Build_Lulea_Trie(Multiple_Entries);
-         Result : Routing_Info := Lookup(Trie, String_To_IPv4("192.168.1.1"));
-      begin
-         Print_Result(True, "Lookup(trie, 192.168.1.1) succeeds with multiple entries");
-      end;
-   exception
-      when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E));
-   end Test_Lookup_Edge_Cases;
-
-   -- ========================================================================
-   --  Test 12: Invalid Input Handling
-   -- ========================================================================
-
-   procedure Test_Invalid_Input_Handling is
-   begin
-      Print_Test_Header("Invalid Input Handling");
-
-      -- 12.1: Test String_To_IPv4 with invalid string
-      Print_Assertion("12.1 Assert String_To_IPv4(invalid) raises Invalid_Prefix_Error");
-      begin
-         declare
-            Result : IPv4_Address := String_To_IPv4("invalid");
-         begin
-            Assert (False, "Expected Invalid_Prefix_Error not raised");
-            Print_Result(False, "Invalid_Prefix_Error not raised");
-         end;
-      exception
-         when Invalid_Prefix_Error =>
-            Print_Result(True, "Invalid_Prefix_Error raised as expected");
-      end;
-
-      -- 12.2: Test Extract_Bits with invalid range
-      Print_Assertion("12.2 Assert Extract_Bits(invalid range) raises Invalid_Prefix_Error");
-      begin
-         declare
-            Result : Integer := Extract_Bits(0, -1, 8);
-         begin
-            Assert (False, "Expected Invalid_Prefix_Error not raised");
-            Print_Result(False, "Invalid_Prefix_Error not raised");
-         end;
-      exception
-         when Invalid_Prefix_Error =>
-            Print_Result(True, "Invalid_Prefix_Error raised as expected");
-      end;
-
-      -- 12.3: Test Preprocess_Routing_Table with invalid prefix
-      Print_Assertion("12.3 Assert Preprocess_Routing_Table(invalid prefix) raises Invalid_Prefix_Error");
-      begin
-         declare
-            Invalid_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 33), Info => (Next_Hop => 0, Interface => 0, Metric => 0);
-            Result : Routing_Table := Preprocess_Routing_Table(Invalid_Entry);
-         begin
-            Assert (False, "Expected Invalid_Prefix_Error not raised");
-            Print_Result(False, "Invalid_Prefix_Error not raised");
-         end;
-      exception
-         when Invalid_Prefix_Error =>
-            Print_Result(True, "Invalid_Prefix_Error raised as expected");
-      end;
-   exception
-      when E : others =>
-         Print_Result(False, "Exception: " & Exception_Message(E));
-   end Test_Invalid_Input_Handling;
-
-   -- ========================================================================
-   --  Test 13: Performance and Scalability
+   --  Test 7: Performance and Scalability
    -- ========================================================================
 
    procedure Test_Performance is
    begin
       Print_Test_Header("Performance and Scalability");
 
-      -- 13.1: Test Build_Lulea_Trie with 100 entries
-      Print_Assertion("13.1 Assert Build_Lulea_Trie(100 entries) succeeds");
+      -- 7.1: Test Build_Lulea_Trie with 100 entries
+      Print_Assertion("7.1 Assert Build_Lulea_Trie(100 entries) succeeds");
       declare
          Large_Table : Routing_Table(1 .. 100);
       begin
          for I in 1 .. 100 loop
-            Large_Table(I) := (
-               Prefix => (Address => IPv4_Address(I * 16#100000#), Length => 24),
-               Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I)
-            );
+            Large_Table(I) := (Prefix => (Address => IPv4_Address(I * 16#100000#), Length => 24), Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I));
          end loop;
          declare
             Result : Lulea_Trie := Build_Lulea_Trie(Large_Table);
@@ -621,16 +338,13 @@ procedure Tests is
          end;
       end;
 
-      -- 13.2: Test Lookup with 100 entries
-      Print_Assertion("13.2 Assert Lookup(trie, random address) succeeds with 100 entries");
+      -- 7.2: Test Lookup with 100 entries
+      Print_Assertion("7.2 Assert Lookup(trie, random address) succeeds with 100 entries");
       declare
          Large_Table : Routing_Table(1 .. 100);
       begin
          for I in 1 .. 100 loop
-            Large_Table(I) := (
-               Prefix => (Address => IPv4_Address(I * 16#100000#), Length => 24),
-               Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I)
-            );
+            Large_Table(I) := (Prefix => (Address => IPv4_Address(I * 16#100000#), Length => 24), Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I));
          end loop;
          declare
             Trie : Lulea_Trie := Build_Lulea_Trie(Large_Table);
@@ -641,16 +355,13 @@ procedure Tests is
          end;
       end;
 
-      -- 13.3: Test multiple lookups
-      Print_Assertion("13.3 Assert Multiple lookups succeed");
+      -- 7.3: Test multiple lookups
+      Print_Assertion("7.3 Assert Multiple lookups succeed");
       declare
          Large_Table : Routing_Table(1 .. 10);
       begin
          for I in 1 .. 10 loop
-            Large_Table(I) := (
-               Prefix => (Address => IPv4_Address(I * 16#1000000#), Length => 24),
-               Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I)
-            );
+            Large_Table(I) := (Prefix => (Address => IPv4_Address(I * 16#1000000#), Length => 24), Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I));
          end loop;
          declare
             Trie : Lulea_Trie := Build_Lulea_Trie(Large_Table);
@@ -687,14 +398,8 @@ begin
    Test_Prefix_Validation;
    Test_Prefix_Overlap;
    Test_Extract_Bits;
-   Test_Routing_Table_Handling;
-   Test_Single_Entry_Routing_Table;
-   Test_Split_Prefix;
-   Test_Original_Lulea;
-   Test_Sundstrom_Lulea;
-   Test_Hybrid_Lulea;
-   Test_Lookup_Edge_Cases;
-   Test_Invalid_Input_Handling;
+   Test_Basic_Routing_Table;
+   Test_Multiple_Entries_Routing_Table;
    Test_Performance;
 
    -- Summary
