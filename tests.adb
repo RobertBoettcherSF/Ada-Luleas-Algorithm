@@ -26,6 +26,15 @@ with Lulea_Algorithm; use Lulea_Algorithm;
 
 procedure Tests is
 
+   -- Default routing entry for testing
+   Default_Entry : constant Routing_Entry := (
+      Prefix => (Address => 0, Length => 0),
+      Info => (Next_Hop => 0, Interface => 0, Metric => 0)
+   );
+
+   -- Minimal routing table for testing
+   Minimal_Table : constant Routing_Table := (1 => Default_Entry);
+
    -- ========================================================================
    --  Helper Procedures for Testing
    -- ========================================================================
@@ -223,14 +232,12 @@ procedure Tests is
    end Test_Extract_Bits;
 
    -- ========================================================================
-   --  Test 5: Empty Routing Table Handling
+   --  Test 5: Routing Table Handling
    -- ========================================================================
 
-   procedure Test_Empty_Routing_Table is
-      -- Use a minimal non-empty table for testing
-      Minimal_Table : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+   procedure Test_Routing_Table_Handling is
    begin
-      Print_Test_Header("Empty Routing Table Handling");
+      Print_Test_Header("Routing Table Handling");
 
       -- 5.1: Test Preprocess_Routing_Table with minimal input
       Print_Assertion("5.1 Assert Preprocess_Routing_Table(minimal) succeeds");
@@ -260,7 +267,7 @@ procedure Tests is
    exception
       when E : others =>
          Print_Result(False, "Exception: " & Exception_Message(E));
-   end Test_Empty_Routing_Table;
+   end Test_Routing_Table_Handling;
 
    -- ========================================================================
    --  Test 6: Single Entry Routing Table
@@ -273,7 +280,7 @@ procedure Tests is
       -- 6.1: Test Preprocess_Routing_Table with single entry
       Print_Assertion("6.1 Assert Preprocess_Routing_Table(single entry) returns same entry");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Result : Routing_Table := Preprocess_Routing_Table(Single_Entry);
       begin
          Assert (Result'Length >= 1, "Preprocess_Routing_Table(single entry) failed");
@@ -283,7 +290,7 @@ procedure Tests is
       -- 6.2: Test Build_Lulea_Trie with single entry
       Print_Assertion("6.2 Assert Build_Lulea_Trie(single entry) succeeds");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Result : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
       begin
          Print_Result(True, "Build_Lulea_Trie(single entry) succeeds");
@@ -292,7 +299,7 @@ procedure Tests is
       -- 6.3: Test Lookup with single entry
       Print_Assertion("6.3 Assert Lookup(single entry, 0.0.0.0) succeeds");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
          Result : Routing_Info := Lookup(Trie, 0);
       begin
@@ -360,7 +367,7 @@ procedure Tests is
       -- 8.1: Test Build_Trie
       Print_Assertion("8.1 Assert Original_Lulea.Build_Trie(single entry) succeeds");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Result : Lulea_Trie := Original_Lulea.Build_Trie(Single_Entry);
       begin
          Print_Result(True, "Original_Lulea.Build_Trie(single entry) succeeds");
@@ -369,7 +376,7 @@ procedure Tests is
       -- 8.2: Test Lookup
       Print_Assertion("8.2 Assert Original_Lulea.Lookup(trie, 0.0.0.0) succeeds");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Trie : Lulea_Trie := Original_Lulea.Build_Trie(Single_Entry);
          Result : Routing_Info := Original_Lulea.Lookup(Trie, 0);
       begin
@@ -380,7 +387,7 @@ procedure Tests is
       Print_Assertion("8.3 Assert Original_Lulea.Lookup(trie, invalid) raises Lookup_Failure_Error");
       begin
          declare
-            Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+            Single_Entry : Routing_Table := (1 => Default_Entry);
             Trie : Lulea_Trie := Original_Lulea.Build_Trie(Single_Entry);
             Result : Routing_Info := Original_Lulea.Lookup(Trie, 16#FFFFFFFF#);
          begin
@@ -407,7 +414,7 @@ procedure Tests is
       -- 9.1: Test Build_Trie
       Print_Assertion("9.1 Assert Sundstrom_Lulea.Build_Trie(single entry) succeeds");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Result : Sundstrom_Lulea.Optimized_Lulea_Trie := Sundstrom_Lulea.Build_Trie(Single_Entry);
       begin
          Print_Result(True, "Sundstrom_Lulea.Build_Trie(single entry) succeeds");
@@ -416,7 +423,7 @@ procedure Tests is
       -- 9.2: Test Lookup (cache miss)
       Print_Assertion("9.2 Assert Sundstrom_Lulea.Lookup(trie, 0.0.0.0) succeeds (cache miss)");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Trie : Sundstrom_Lulea.Optimized_Lulea_Trie := Sundstrom_Lulea.Build_Trie(Single_Entry);
          Result : Routing_Info := Sundstrom_Lulea.Lookup(Trie, 0);
       begin
@@ -426,7 +433,7 @@ procedure Tests is
       -- 9.3: Test Lookup (cache hit)
       Print_Assertion("9.3 Assert Sundstrom_Lulea.Lookup(trie, 0.0.0.0) succeeds (cache hit)");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Trie : Sundstrom_Lulea.Optimized_Lulea_Trie := Sundstrom_Lulea.Build_Trie(Single_Entry);
          Result1 : Routing_Info := Sundstrom_Lulea.Lookup(Trie, 0);
          Result2 : Routing_Info := Sundstrom_Lulea.Lookup(Trie, 0);
@@ -450,7 +457,7 @@ procedure Tests is
       -- 10.1: Test Build_Trie
       Print_Assertion("10.1 Assert Hybrid_Lulea.Build_Trie(single entry) succeeds");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Result : Hybrid_Lulea.Hybrid_Lulea_Trie := Hybrid_Lulea.Build_Trie(Single_Entry);
       begin
          Print_Result(True, "Hybrid_Lulea.Build_Trie(single entry) succeeds");
@@ -459,7 +466,7 @@ procedure Tests is
       -- 10.2: Test Lookup
       Print_Assertion("10.2 Assert Hybrid_Lulea.Lookup(trie, 0.0.0.0) succeeds");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Trie : Hybrid_Lulea.Hybrid_Lulea_Trie := Hybrid_Lulea.Build_Trie(Single_Entry);
          Result : Routing_Info := Hybrid_Lulea.Lookup(Trie, 0);
       begin
@@ -469,7 +476,7 @@ procedure Tests is
       -- 10.3: Test Add_Entry (dynamic update)
       Print_Assertion("10.3 Assert Hybrid_Lulea.Add_Entry(trie, new entry) succeeds");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Trie : Hybrid_Lulea.Hybrid_Lulea_Trie := Hybrid_Lulea.Build_Trie(
             Single_Entry,
             Enable_Dynamic_Updates => True
@@ -498,7 +505,7 @@ procedure Tests is
       -- 11.1: Test Lookup with address 0.0.0.0
       Print_Assertion("11.1 Assert Lookup(trie, 0.0.0.0) succeeds");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
          Result : Routing_Info := Lookup(Trie, 0);
       begin
@@ -508,7 +515,7 @@ procedure Tests is
       -- 11.2: Test Lookup with address 255.255.255.255
       Print_Assertion("11.2 Assert Lookup(trie, 255.255.255.255) succeeds or fails gracefully");
       declare
-         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Single_Entry : Routing_Table := (1 => Default_Entry);
          Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
       begin
          declare
@@ -525,7 +532,7 @@ procedure Tests is
       Print_Assertion("11.3 Assert Lookup(trie, 192.168.1.1) succeeds with multiple entries");
       declare
          Multiple_Entries : Routing_Table := (
-            1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)),
+            1 => Default_Entry,
             2 => (Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1)),
             3 => (Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2))
          );
@@ -686,7 +693,7 @@ begin
    Test_Prefix_Validation;
    Test_Prefix_Overlap;
    Test_Extract_Bits;
-   Test_Empty_Routing_Table;
+   Test_Routing_Table_Handling;
    Test_Single_Entry_Routing_Table;
    Test_Split_Prefix;
    Test_Original_Lulea;
