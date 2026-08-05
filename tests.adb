@@ -131,7 +131,7 @@ procedure Tests is
       declare
          Single_Entry : Routing_Table(1..1);
       begin
-         Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         Single_Entry(1) := Routing_Entry'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
          declare
             Result : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
          begin
@@ -143,7 +143,7 @@ procedure Tests is
       declare
          Single_Entry : Routing_Table(1..1);
       begin
-         Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         Single_Entry(1) := Routing_Entry'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
          declare
             Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
             Result : Routing_Info := Lookup(Trie, 0);
@@ -157,7 +157,7 @@ procedure Tests is
          declare
             Single_Entry : Routing_Table(1..1);
          begin
-            Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+            Single_Entry(1) := Routing_Entry'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
             declare
                Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
                Result : Routing_Info := Lookup(Trie, 16#FFFFFFFF#);
