@@ -41,8 +41,8 @@ package Lulea_Algorithm is
    -- Routing Information (e.g., next hop, interface)
    type Routing_Info is record
       Next_Hop : IPv4_Address;
-      Interface : Integer;
-      Metric    : Integer;
+      If_Index : Integer;
+      Metric   : Integer;
    end record;
 
    -- Prefix: Combines an IPv4 address with its length
@@ -52,13 +52,13 @@ package Lulea_Algorithm is
    end record;
 
    -- Routing Table Entry: Prefix + Routing Info
-   type Routing_Entry is record
+   type Route_Entry is record
       Prefix      : Prefix;
       Info        : Routing_Info;
    end record;
 
    -- Array of Routing Entries (for input/output)
-   type Routing_Table is array (Positive range <>) of Routing_Entry;
+   type Routing_Table is array (Positive range <>) of Route_Entry;
 
    -- Bit Vector: 65,536 bits (1 bit per 16-bit prefix)
    type Bit_Vector is array (0 .. 65535) of Boolean;
@@ -100,6 +100,9 @@ package Lulea_Algorithm is
       -- If Is_Indexed = True, use sub-structure (not implemented here for simplicity)
    end record;
 
+   -- Chunk Array Type
+   type Chunk_Array is array (Positive range <>) of Chunk;
+
    -- Luleå Trie Structure (3 levels)
    type Lulea_Trie is record
       Bit_Vector      : Bit_Vector;
@@ -107,8 +110,8 @@ package Lulea_Algorithm is
       Code_Words      : Code_Word_Array;
       Maptable        : Maptable_Array;
       Data           : Datum_Array;
-      Second_Level   : array (Positive range <>) of Chunk;
-      Third_Level    : array (Positive range <>) of Chunk;
+      Second_Level   : Chunk_Array;
+      Third_Level    : Chunk_Array;
    end record;
 
    -- ========================================================================
@@ -235,7 +238,7 @@ package Lulea_Algorithm is
       -- Dynamic update: Add a new routing entry
       procedure Add_Entry (
          Trie    : in out Hybrid_Lulea_Trie;
-         Entry   : Routing_Entry);
+         Route   : Route_Entry);
 
       -- Dynamic update: Remove a routing entry
       procedure Remove_Entry (
@@ -297,8 +300,8 @@ package Lulea_Algorithm is
       return IPv4_Address;
 
    -- Prints a routing entry
-   procedure Print_Routing_Entry (
-      Entry : Routing_Entry);
+   procedure Print_Route_Entry (
+      Route : Route_Entry);
 
    -- Prints the Luleå Trie (for debugging)
    procedure Print_Lulea_Trie (

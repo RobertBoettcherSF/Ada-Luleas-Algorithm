@@ -127,7 +127,7 @@ procedure Tests is
       P1 : Prefix := (Address => 0, Length => 0);
       NH : IPv4_Address := 0;
       I1 : Routing_Info := (NH, 0, 0);
-      Entry1 : Routing_Entry := (Prefix => P1, Info => I1);
+      Entry1 : Route_Entry := (Prefix => P1, Info => I1);
    begin
       Print_Test_Header("Basic Routing Table");
 
