@@ -226,7 +226,7 @@ procedure Tests is
       declare
          Single_Entry : Routing_Table(1..1);
       begin
-         Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         Single_Entry(1) := Routing_Entry\'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
          declare
             Result : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
          begin
@@ -239,7 +239,7 @@ procedure Tests is
       declare
          Single_Entry : Routing_Table(1..1);
       begin
-         Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         Single_Entry(1) := Routing_Entry\'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
          declare
             Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
             Result : Routing_Info := Lookup(Trie, 0);
@@ -254,7 +254,7 @@ procedure Tests is
          declare
             Single_Entry : Routing_Table(1..1);
          begin
-            Single_Entry(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+            Single_Entry(1) := Routing_Entry\'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
             declare
                Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
                Result : Routing_Info := Lookup(Trie, 16#FFFFFFFF#);
@@ -285,9 +285,9 @@ procedure Tests is
       declare
          Multiple_Entries : Routing_Table(1..3);
       begin
-         Multiple_Entries(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
-         Multiple_Entries(2) := (Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1));
-         Multiple_Entries(3) := (Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2));
+         Multiple_Entries(1) := Routing_Entry\'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         Multiple_Entries(2) := Routing_Entry\'(Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1));
+         Multiple_Entries(3) := Routing_Entry\'(Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2));
          declare
             Result : Lulea_Trie := Build_Lulea_Trie(Multiple_Entries);
          begin
@@ -300,9 +300,9 @@ procedure Tests is
       declare
          Multiple_Entries : Routing_Table(1..3);
       begin
-         Multiple_Entries(1) := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
-         Multiple_Entries(2) := (Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1));
-         Multiple_Entries(3) := (Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2));
+         Multiple_Entries(1) := Routing_Entry\'(Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+         Multiple_Entries(2) := Routing_Entry\'(Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1));
+         Multiple_Entries(3) := Routing_Entry\'(Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2));
          declare
             Trie : Lulea_Trie := Build_Lulea_Trie(Multiple_Entries);
             Result : Routing_Info := Lookup(Trie, String_To_IPv4("192.168.1.1"));
