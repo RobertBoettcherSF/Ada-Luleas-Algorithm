@@ -197,12 +197,15 @@ package Lulea_Algorithm is
 
    -- Sundström's 2x Speedup variant (optimized for speed)
    package Sundstrom_Lulea is
+      -- Cache array types
+      type Cache_Array is array (0 .. 1023) of Routing_Info;
+      type Cache_Valid_Array is array (0 .. 1023) of Boolean;
       type Optimized_Lulea_Trie is record
          Trie : Lulea_Trie;
          -- Additional optimizations (e.g., cached lookups)
          Cache_Size : Integer := 1024;
-         Cache      : array (0 .. 1023) of Routing_Info;
-         Cache_Valid : array (0 .. 1023) of Boolean := (others => False);
+         Cache      : Cache_Array;
+         Cache_Valid : Cache_Valid_Array := (others => False);
       end record;
 
       function Build_Trie (
