@@ -73,26 +73,27 @@ procedure Tests is
       end;
 
       -- 1.2: Test IPv4_To_String for 255.255.255.255
-      Print_Assertion("1.2 Assert IPv4_To_String(2**32-1) = \"255.255.255.255\"");
+      Print_Assertion("1.2 Assert IPv4_To_String(16#FFFFFFFF#) = \"255.255.255.255\"");
       declare
-         Result : String := IPv4_To_String(2**32 - 1);
+         Max_IPv4 : constant IPv4_Address := 16#FFFFFFFF#;
+         Result : String := IPv4_To_String(Max_IPv4);
       begin
-         Assert (Result = "255.255.255.255", "IPv4_To_String(2**32-1) failed");
-         Print_Result(True, "IPv4_To_String(2**32-1) = \"" & Result & "\"");
+         Assert (Result = "255.255.255.255", "IPv4_To_String(16#FFFFFFFF#) failed");
+         Print_Result(True, "IPv4_To_String(16#FFFFFFFF#) = \"" & Result & "\"");
       end;
 
       -- 1.3: Test String_To_IPv4 for "192.168.1.1"
       Print_Assertion("1.3 Assert String_To_IPv4(\"192.168.1.1\") = 3232235777");
       declare
          Result : IPv4_Address := String_To_IPv4("192.168.1.1");
-         Expected : IPv4_Address := 3232235777;
+         Expected : constant IPv4_Address := 3232235777;
       begin
          Assert (Result = Expected, "String_To_IPv4(\"192.168.1.1\") failed");
          Print_Result(True, "String_To_IPv4(\"192.168.1.1\") = " & Result'Image);
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_IPv4_Conversion;
 
    -- ========================================================================
@@ -134,7 +135,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Prefix_Validation;
 
    -- ========================================================================
@@ -157,14 +158,14 @@ procedure Tests is
       end;
 
       -- 3.2: Test non-overlapping prefixes
-      Print_Assertion("3.2 Assert Prefixes_Overlap((0, 24), (2**24, 24)) = False");
+      Print_Assertion("3.2 Assert Prefixes_Overlap((0, 24), (16#1000000#, 24)) = False");
       declare
          P1 : Prefix := (Address => 0, Length => 24);
-         P2 : Prefix := (Address => 2**24, Length => 24);
+         P2 : Prefix := (Address => 16#1000000#, Length => 24);
          Result : Boolean := Prefixes_Overlap(P1, P2);
       begin
          Assert (Result = False, "Prefixes_Overlap failed for non-overlapping prefixes");
-         Print_Result(True, "Prefixes_Overlap((0, 24), (2**24, 24)) = " & Result'Image);
+         Print_Result(True, "Prefixes_Overlap((0, 24), (16#1000000#, 24)) = " & Result'Image);
       end;
 
       -- 3.3: Test edge case (identical prefixes)
@@ -179,7 +180,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Prefix_Overlap;
 
    -- ========================================================================
@@ -218,7 +219,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Extract_Bits;
 
    -- ========================================================================
@@ -271,7 +272,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Empty_Routing_Table;
 
    -- ========================================================================
@@ -285,9 +286,7 @@ procedure Tests is
       -- 6.1: Test Preprocess_Routing_Table with single entry
       Print_Assertion("6.1 Assert Preprocess_Routing_Table(single entry) returns same entry");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Result : Routing_Table := Preprocess_Routing_Table(Single_Entry);
       begin
          Assert (Result'Length >= 1, "Preprocess_Routing_Table(single entry) failed");
@@ -297,9 +296,7 @@ procedure Tests is
       -- 6.2: Test Build_Lulea_Trie with single entry
       Print_Assertion("6.2 Assert Build_Lulea_Trie(single entry) succeeds");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Result : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
       begin
          Print_Result(True, "Build_Lulea_Trie(single entry) succeeds");
@@ -308,9 +305,7 @@ procedure Tests is
       -- 6.3: Test Lookup with single entry
       Print_Assertion("6.3 Assert Lookup(single entry, 0.0.0.0) succeeds");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
          Result : Routing_Info := Lookup(Trie, 0);
       begin
@@ -318,7 +313,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Single_Entry_Routing_Table;
 
    -- ========================================================================
@@ -333,7 +328,7 @@ procedure Tests is
       Print_Assertion("7.1 Assert Split_Prefix(non-overlapping) returns original prefix");
       declare
          Large_Prefix : Prefix := (Address => 0, Length => 24);
-         Small_Prefix : Prefix := (Address => 2**24, Length => 24);
+         Small_Prefix : Prefix := (Address => 16#1000000#, Length => 24);
          Result : Routing_Table := Split_Prefix(Large_Prefix, Small_Prefix);
       begin
          Assert (Result'Length = 1, "Split_Prefix(non-overlapping) failed");
@@ -364,7 +359,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Split_Prefix;
 
    -- ========================================================================
@@ -378,9 +373,7 @@ procedure Tests is
       -- 8.1: Test Build_Trie
       Print_Assertion("8.1 Assert Original_Lulea.Build_Trie(single entry) succeeds");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Result : Lulea_Trie := Original_Lulea.Build_Trie(Single_Entry);
       begin
          Print_Result(True, "Original_Lulea.Build_Trie(single entry) succeeds");
@@ -389,9 +382,7 @@ procedure Tests is
       -- 8.2: Test Lookup
       Print_Assertion("8.2 Assert Original_Lulea.Lookup(trie, 0.0.0.0) succeeds");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Trie : Lulea_Trie := Original_Lulea.Build_Trie(Single_Entry);
          Result : Routing_Info := Original_Lulea.Lookup(Trie, 0);
       begin
@@ -402,11 +393,9 @@ procedure Tests is
       Print_Assertion("8.3 Assert Original_Lulea.Lookup(trie, invalid) raises Lookup_Failure_Error");
       begin
          declare
-            Single_Entry : Routing_Table := (
-               (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-            );
+            Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
             Trie : Lulea_Trie := Original_Lulea.Build_Trie(Single_Entry);
-            Result : Routing_Info := Original_Lulea.Lookup(Trie, 2**32 - 1);
+            Result : Routing_Info := Original_Lulea.Lookup(Trie, 16#FFFFFFFF#);
          begin
             Assert (False, "Expected Lookup_Failure_Error not raised");
             Print_Result(False, "Lookup_Failure_Error not raised");
@@ -417,7 +406,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Original_Lulea;
 
    -- ========================================================================
@@ -431,9 +420,7 @@ procedure Tests is
       -- 9.1: Test Build_Trie
       Print_Assertion("9.1 Assert Sundstrom_Lulea.Build_Trie(single entry) succeeds");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Result : Sundstrom_Lulea.Optimized_Lulea_Trie := Sundstrom_Lulea.Build_Trie(Single_Entry);
       begin
          Print_Result(True, "Sundstrom_Lulea.Build_Trie(single entry) succeeds");
@@ -442,9 +429,7 @@ procedure Tests is
       -- 9.2: Test Lookup (cache miss)
       Print_Assertion("9.2 Assert Sundstrom_Lulea.Lookup(trie, 0.0.0.0) succeeds (cache miss)");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Trie : Sundstrom_Lulea.Optimized_Lulea_Trie := Sundstrom_Lulea.Build_Trie(Single_Entry);
          Result : Routing_Info := Sundstrom_Lulea.Lookup(Trie, 0);
       begin
@@ -454,9 +439,7 @@ procedure Tests is
       -- 9.3: Test Lookup (cache hit)
       Print_Assertion("9.3 Assert Sundstrom_Lulea.Lookup(trie, 0.0.0.0) succeeds (cache hit)");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Trie : Sundstrom_Lulea.Optimized_Lulea_Trie := Sundstrom_Lulea.Build_Trie(Single_Entry);
          Result1 : Routing_Info := Sundstrom_Lulea.Lookup(Trie, 0);
          Result2 : Routing_Info := Sundstrom_Lulea.Lookup(Trie, 0);
@@ -466,7 +449,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Sundstrom_Lulea;
 
    -- ========================================================================
@@ -480,9 +463,7 @@ procedure Tests is
       -- 10.1: Test Build_Trie
       Print_Assertion("10.1 Assert Hybrid_Lulea.Build_Trie(single entry) succeeds");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Result : Hybrid_Lulea.Hybrid_Lulea_Trie := Hybrid_Lulea.Build_Trie(Single_Entry);
       begin
          Print_Result(True, "Hybrid_Lulea.Build_Trie(single entry) succeeds");
@@ -491,9 +472,7 @@ procedure Tests is
       -- 10.2: Test Lookup
       Print_Assertion("10.2 Assert Hybrid_Lulea.Lookup(trie, 0.0.0.0) succeeds");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Trie : Hybrid_Lulea.Hybrid_Lulea_Trie := Hybrid_Lulea.Build_Trie(Single_Entry);
          Result : Routing_Info := Hybrid_Lulea.Lookup(Trie, 0);
       begin
@@ -503,15 +482,13 @@ procedure Tests is
       -- 10.3: Test Add_Entry (dynamic update)
       Print_Assertion("10.3 Assert Hybrid_Lulea.Add_Entry(trie, new entry) succeeds");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Trie : Hybrid_Lulea.Hybrid_Lulea_Trie := Hybrid_Lulea.Build_Trie(
             Single_Entry,
             Enable_Dynamic_Updates => True
          );
          New_Entry : Routing_Entry := (
-            Prefix => (Address => 2**24, Length => 24),
+            Prefix => (Address => 16#1000000#, Length => 24),
             Info => (Next_Hop => 1, Interface => 1, Metric => 1)
          );
       begin
@@ -520,7 +497,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Hybrid_Lulea;
 
    -- ========================================================================
@@ -534,9 +511,7 @@ procedure Tests is
       -- 11.1: Test Lookup with address 0.0.0.0
       Print_Assertion("11.1 Assert Lookup(trie, 0.0.0.0) succeeds");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
          Result : Routing_Info := Lookup(Trie, 0);
       begin
@@ -546,13 +521,11 @@ procedure Tests is
       -- 11.2: Test Lookup with address 255.255.255.255
       Print_Assertion("11.2 Assert Lookup(trie, 255.255.255.255) succeeds or fails gracefully");
       declare
-         Single_Entry : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
+         Single_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
          Trie : Lulea_Trie := Build_Lulea_Trie(Single_Entry);
       begin
          declare
-            Result : Routing_Info := Lookup(Trie, 2**32 - 1);
+            Result : Routing_Info := Lookup(Trie, 16#FFFFFFFF#);
          begin
             Print_Result(True, "Lookup(trie, 255.255.255.255) succeeds");
          end;
@@ -565,9 +538,9 @@ procedure Tests is
       Print_Assertion("11.3 Assert Lookup(trie, 192.168.1.1) succeeds with multiple entries");
       declare
          Multiple_Entries : Routing_Table := (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)),
-            (Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1)),
-            (Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2))
+            1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)),
+            2 => (Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => 1, Interface => 1, Metric => 1)),
+            3 => (Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => 2, Interface => 2, Metric => 2))
          );
          Trie : Lulea_Trie := Build_Lulea_Trie(Multiple_Entries);
          Result : Routing_Info := Lookup(Trie, String_To_IPv4("192.168.1.1"));
@@ -576,7 +549,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Lookup_Edge_Cases;
 
    -- ========================================================================
@@ -619,9 +592,7 @@ procedure Tests is
       Print_Assertion("12.3 Assert Preprocess_Routing_Table(invalid prefix) raises Invalid_Prefix_Error");
       begin
          declare
-            Invalid_Entry : Routing_Table := (
-               (Prefix => (Address => 0, Length => 33), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-            );
+            Invalid_Entry : Routing_Table := (1 => (Prefix => (Address => 0, Length => 33), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
             Result : Routing_Table := Preprocess_Routing_Table(Invalid_Entry);
          begin
             Assert (False, "Expected Invalid_Prefix_Error not raised");
@@ -633,7 +604,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Invalid_Input_Handling;
 
    -- ========================================================================
@@ -651,7 +622,7 @@ procedure Tests is
       begin
          for I in 1 .. 100 loop
             Large_Table(I) := (
-               Prefix => (Address => IPv4_Address(I * 2**24), Length => 24),
+               Prefix => (Address => IPv4_Address(I * 16#100000#), Length => 24),
                Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I)
             );
          end loop;
@@ -669,13 +640,14 @@ procedure Tests is
       begin
          for I in 1 .. 100 loop
             Large_Table(I) := (
-               Prefix => (Address => IPv4_Address(I * 2**24), Length => 24),
+               Prefix => (Address => IPv4_Address(I * 16#100000#), Length => 24),
                Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I)
             );
          end loop;
          declare
             Trie : Lulea_Trie := Build_Lulea_Trie(Large_Table);
-            Result : Routing_Info := Lookup(Trie, IPv4_Address(50 * 2**24 + 12345));
+            Test_Address : IPv4_Address := IPv4_Address(50 * 16#100000# + 12345);
+            Result : Routing_Info := Lookup(Trie, Test_Address);
          begin
             Print_Result(True, "Lookup(trie, random address) succeeds with 100 entries");
          end;
@@ -688,7 +660,7 @@ procedure Tests is
       begin
          for I in 1 .. 10 loop
             Large_Table(I) := (
-               Prefix => (Address => IPv4_Address(I * 2**24), Length => 24),
+               Prefix => (Address => IPv4_Address(I * 16#1000000#), Length => 24),
                Info => (Next_Hop => IPv4_Address(I), Interface => I, Metric => I)
             );
          end loop;
@@ -697,7 +669,8 @@ procedure Tests is
          begin
             for I in 1 .. 10 loop
                declare
-                  Result : Routing_Info := Lookup(Trie, IPv4_Address(I * 2**24 + 1));
+                  Test_Address : IPv4_Address := IPv4_Address(I * 16#1000000# + 1);
+                  Result : Routing_Info := Lookup(Trie, Test_Address);
                begin
                   null; -- Just ensure no exception is raised
                end;
@@ -707,7 +680,7 @@ procedure Tests is
       end;
    exception
       when E : others =>
-         Print_Result(False, "Exception: " & Ada.Exceptions.Exception_Message(E));
+         Print_Result(False, "Exception: " & Exception_Message(E));
    end Test_Performance;
 
    -- ========================================================================
