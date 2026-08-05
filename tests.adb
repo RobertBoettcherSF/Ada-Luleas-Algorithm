@@ -21,6 +21,7 @@
 
 with Ada.Text_IO; use Ada.Text_IO;
 with Ada.Assertions; use Ada.Assertions;
+with Ada.Exceptions; use Ada.Exceptions;
 with Lulea_Algorithm; use Lulea_Algorithm;
 
 procedure Tests is

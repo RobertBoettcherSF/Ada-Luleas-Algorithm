@@ -23,7 +23,7 @@ BIN_DIR = bin
 SRC_DIR = .
 
 # Compiler flags
-GNAT_FLAGS = -gnatN -gnata -gnatw -O2
+GNAT_FLAGS = -gnatN -gnata -O2
 
 # Main executable (if applicable)
 MAIN_EXEC = $(BIN_DIR)/main
@@ -42,12 +42,12 @@ OBJ_FILES = $(patsubst %.adb,%.o,$(ADB_FILES))
 all: $(BIN_DIR)/lulea_algorithm $(TEST_EXEC)
 
 # Compile the Luleå Algorithm library
-$(BIN_DIR)/lulea_algorithm: $(ADS_FILES) $(ADB_FILES)
+$(BIN_DIR)/lulea_algorithm: lulea_algorithm.ads lulea_algorithm.adb
 	mkdir -p $(OBJ_DIR) $(BIN_DIR)
 	$(GNAT) $(GNAT_FLAGS) -o $(BIN_DIR)/lulea_algorithm lulea_algorithm.adb
 
 # Compile the test executable
-$(TEST_EXEC): tests.adb $(ADS_FILES) $(ADB_FILES)
+$(TEST_EXEC): tests.adb lulea_algorithm.ads lulea_algorithm.adb
 	mkdir -p $(OBJ_DIR) $(BIN_DIR)
 	$(GNAT) $(GNAT_FLAGS) -o $(TEST_EXEC) tests.adb
 
