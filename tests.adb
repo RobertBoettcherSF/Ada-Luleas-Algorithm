@@ -124,7 +124,9 @@ procedure Tests is
    -- ========================================================================
 
    procedure Test_Basic_Routing_Table is
-      Entry1 : constant Routing_Entry := (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0));
+      P1 : Prefix := (Address => 0, Length => 0);
+      I1 : Routing_Info := (Next_Hop => 0, Interface => 0, Metric => 0);
+      Entry1 : constant Routing_Entry := (Prefix => P1, Info => I1);
    begin
       Print_Test_Header("Basic Routing Table");
 
