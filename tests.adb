@@ -233,7 +233,8 @@ procedure Tests is
       -- 5.1: Test Preprocess_Routing_Table with minimal input
       Print_Assertion("5.1 Assert Preprocess_Routing_Table(minimal) succeeds");
       declare
-         Result : Routing_Table := Preprocess_Routing_Table((1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))));
+         Minimal_Table : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Result : Routing_Table := Preprocess_Routing_Table(Minimal_Table);
       begin
          Assert (Result'Length >= 1, "Preprocess_Routing_Table(minimal) failed");
          Print_Result(True, "Preprocess_Routing_Table(minimal) succeeds");
@@ -242,7 +243,8 @@ procedure Tests is
       -- 5.2: Test Complete_Tree with minimal input
       Print_Assertion("5.2 Assert Complete_Tree(minimal) succeeds");
       declare
-         Result : Routing_Table := Complete_Tree((1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))));
+         Minimal_Table : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Result : Routing_Table := Complete_Tree(Minimal_Table);
       begin
          Assert (Result'Length >= 1, "Complete_Tree(minimal) failed");
          Print_Result(True, "Complete_Tree(minimal) succeeds");
@@ -251,7 +253,8 @@ procedure Tests is
       -- 5.3: Test Build_Lulea_Trie with minimal input
       Print_Assertion("5.3 Assert Build_Lulea_Trie(minimal) succeeds");
       declare
-         Result : Lulea_Trie := Build_Lulea_Trie((1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))));
+         Minimal_Table : Routing_Table := (1 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+         Result : Lulea_Trie := Build_Lulea_Trie(Minimal_Table);
       begin
          Print_Result(True, "Build_Lulea_Trie(minimal) succeeds");
       end;
