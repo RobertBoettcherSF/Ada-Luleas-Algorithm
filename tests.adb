@@ -26,15 +26,6 @@ with Lulea_Algorithm; use Lulea_Algorithm;
 
 procedure Tests is
 
-   -- Default routing entry for testing
-   Default_Entry : constant Routing_Entry := (
-      Prefix => (Address => 0, Length => 0),
-      Info => (Next_Hop => 0, Interface => 0, Metric => 0)
-   );
-
-   -- Minimal routing table for testing
-   Minimal_Table : constant Routing_Table := (1 => Default_Entry);
-
    -- ========================================================================
    --  Helper Procedures for Testing
    -- ========================================================================
