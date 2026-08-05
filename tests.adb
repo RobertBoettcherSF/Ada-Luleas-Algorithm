@@ -64,32 +64,32 @@ procedure Tests is
       Print_Test_Header("IPv4 Address Conversion");
 
       -- 1.1: Test IPv4_To_String for 0.0.0.0
-      Print_Assertion("1.1 Assert IPv4_To_String(0) = \" 0. 0. 0. 0\"");
+      Print_Assertion("1.1 Assert IPv4_To_String(0) = " & " 0. 0. 0. 0");
       declare
          Result : String := IPv4_To_String(0);
       begin
          Assert (Result = " 0. 0. 0. 0", "IPv4_To_String(0) failed");
-         Print_Result(True, "IPv4_To_String(0) = \"" & Result & "\"");
+         Print_Result(True, "IPv4_To_String(0) = " & Result);
       end;
 
       -- 1.2: Test IPv4_To_String for 255.255.255.255
-      Print_Assertion("1.2 Assert IPv4_To_String(16#FFFFFFFF#) = \"255.255.255.255\"");
+      Print_Assertion("1.2 Assert IPv4_To_String(16#FFFFFFFF#) = 255.255.255.255");
       declare
          Max_IPv4 : constant IPv4_Address := 16#FFFFFFFF#;
          Result : String := IPv4_To_String(Max_IPv4);
       begin
          Assert (Result = "255.255.255.255", "IPv4_To_String(16#FFFFFFFF#) failed");
-         Print_Result(True, "IPv4_To_String(16#FFFFFFFF#) = \"" & Result & "\"");
+         Print_Result(True, "IPv4_To_String(16#FFFFFFFF#) = " & Result);
       end;
 
-      -- 1.3: Test String_To_IPv4 for "192.168.1.1"
-      Print_Assertion("1.3 Assert String_To_IPv4(\"192.168.1.1\") = 3232235777");
+      -- 1.3: Test String_To_IPv4 for 192.168.1.1
+      Print_Assertion("1.3 Assert String_To_IPv4(192.168.1.1) = 3232235777");
       declare
          Result : IPv4_Address := String_To_IPv4("192.168.1.1");
          Expected : constant IPv4_Address := 3232235777;
       begin
-         Assert (Result = Expected, "String_To_IPv4(\"192.168.1.1\") failed");
-         Print_Result(True, "String_To_IPv4(\"192.168.1.1\") = " & Result'Image);
+         Assert (Result = Expected, "String_To_IPv4(192.168.1.1) failed");
+         Print_Result(True, "String_To_IPv4(192.168.1.1) = " & Result'Image);
       end;
    exception
       when E : others =>
@@ -227,6 +227,7 @@ procedure Tests is
    -- ========================================================================
 
    procedure Test_Empty_Routing_Table is
+      Empty_Table : Routing_Table := (1 .. 0 => (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
    begin
       Print_Test_Header("Empty Routing Table Handling");
 
@@ -234,7 +235,6 @@ procedure Tests is
       Print_Assertion("5.1 Assert Preprocess_Routing_Table(empty) raises Empty_Routing_Table_Error");
       begin
          declare
-            Empty_Table : Routing_Table := (1 .. 0 => <>);
             Result : Routing_Table := Preprocess_Routing_Table(Empty_Table);
          begin
             Assert (False, "Expected Empty_Routing_Table_Error not raised");
@@ -248,7 +248,6 @@ procedure Tests is
       -- 5.2: Test Complete_Tree with empty input
       Print_Assertion("5.2 Assert Complete_Tree(empty) returns default route");
       declare
-         Empty_Table : Routing_Table := (1 .. 0 => <>);
          Result : Routing_Table := Complete_Tree(Empty_Table);
       begin
          Assert (Result'Length = 1, "Complete_Tree(empty) failed");
@@ -260,7 +259,6 @@ procedure Tests is
       Print_Assertion("5.3 Assert Build_Lulea_Trie(empty) raises Empty_Routing_Table_Error");
       begin
          declare
-            Empty_Table : Routing_Table := (1 .. 0 => <>);
             Result : Lulea_Trie := Build_Lulea_Trie(Empty_Table);
          begin
             Assert (False, "Expected Empty_Routing_Table_Error not raised");
