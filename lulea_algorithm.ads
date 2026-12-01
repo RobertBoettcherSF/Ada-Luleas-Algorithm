@@ -1,313 +1,248 @@
 --  Lulea_Algorithm.ads
---  
---  Package specification for the Luleå Algorithm implementation.
---  Implements the Luleå Algorithm for efficient IPv4 routing table lookups.
---  
---  Author: Vibe Code (Mistral AI)
---  Date: 2025
---  
---  Description:
---  The Luleå Algorithm is a technique for storing and searching internet routing tables
---  efficiently. It uses a compressed trie structure to perform longest prefix matching
---  (LPM) for IPv4 addresses with minimal memory usage (~4-5 bytes per entry).
---  
---  This package includes:
---  - Original Luleå Algorithm (static, memory-efficient)
---  - Sundström's 2x Speedup variant (optimized)
---  - Hybrid Tree LPM variant (supports dynamic updates and IPv6)
---  
---  Key Components:
---  - Bit Vector: 65,536 bits (1 bit per 16-bit prefix)
---  - Base Indexes: For every 64-bit subsequence in the bit vector
---  - Code Words: 16-bit values (10-bit value + 6-bit offset)
---  - Maptable: 678 rows × variable columns for 16-bit bitmask combinations
---  - Chunks: For Levels 2 and 3 (8-bit prefix matching)
+--
+--  The Luleå algorithm of Degermark, Brodnik, Carlsson and Pink ("Small
+--  Forwarding Tables for Fast Routing Lookups", SIGCOMM 1997): a compressed
+--  three-level trie for longest prefix matching (LPM) of IPv4 addresses.
+--
+--  Structure (levels cut the address after 16, 24 and 32 bits):
+--
+--  * Level 1 covers prefixes of length 0 .. 16. Think of a bit vector with
+--    one bit per 16-bit segment of the address (65,536 bits). The prefix tree
+--    is made complete and its leaves are "pushed" to the cut; a bit is set at
+--    the first segment of every leaf (a "head"). Only the heads are stored,
+--    in Data, one entry each: routing information, "no route", or a pointer
+--    to a level-2 chunk when longer prefixes exist below the segment.
+--  * The bit vector itself is compressed into 4,096 code words, one per
+--    16-bit mask. A code word holds the mask's row number in the maptable
+--    (10 bits) and the number of heads before the mask inside its group of
+--    four masks (6 bits). A base index per 64 bits gives the heads before
+--    the group. The index of the datum for a segment is
+--       base index + code word offset + maptable value - 1
+--    where the maptable value is the number of set bits at or before the
+--    segment's position inside its mask.
+--  * Because the bits mark leaves of a complete binary tree, only 678 different
+--    16-bit masks can occur (677 tree shapes plus the all-zero mask). The
+--    maptable has one row per mask with the 16 prefix counts, so a code word
+--    needs 10 bits for the row.
+--  * Levels 2 and 3 use chunks of 256 entries for 8 more address bits each.
+--    A chunk with at most 8 heads is sparse (the head positions are listed),
+--    one with 9 .. 63 heads is dense (16 code words), and one with more is
+--    very dense (16 code words plus a base index per 64 bits). The paper
+--    allows 64 heads for a dense chunk; with a 6-bit offset the largest
+--    offset is 63, so the boundary here is 63.
+--
+--  Preprocessing (Preprocess_Routing_Table): a longer prefix that overlaps a
+--  shorter one splits the shorter one into the pieces the longer one does not
+--  cover (Split_Prefix); the prefix tree is then completed with dummy entries
+--  (Routing_Info = No_Route) for address ranges without a route
+--  (Complete_Tree). The result is sorted, disjoint and covers all 2**32
+--  addresses, which is what Build_Lulea_Trie takes.
+--
+--  The Luleå trie is static: a change to the routing table needs a rebuild.
+--  Dynamic_Lulea (child package) wraps that rebuild behind Add_Entry and
+--  Remove_Entry. Sundström's later variants (XTC, Hybrid Tree LPM, IPv6) are
+--  not implemented.
 
 with Ada.Containers.Vectors;
-with Interfaces; use Interfaces;
+with Interfaces;
 
 package Lulea_Algorithm is
 
-   -- ========================================================================
-   --  Custom Types for Luleå Algorithm
-   -- ========================================================================
+   --  ========================================================================
+   --  Types
+   --  ========================================================================
 
-   -- IPv4 Address: 32-bit unsigned integer
-   type IPv4_Address is mod 2**32;
+   type IPv4_Address is mod 2 ** 32;
 
-   -- Prefix Length (0-32 bits)
+   --  Prefix length 0 .. 32 (so a length above 32 cannot be written).
    type Prefix_Length is range 0 .. 32;
 
-   -- Routing Information (e.g., next hop, interface)
    type Routing_Info is record
       Next_Hop : IPv4_Address;
       If_Index : Integer;
       Metric   : Integer;
    end record;
 
-   -- Prefix: Combines an IPv4 address with its length
+   --  Marks an address range without a route (the dummy entries of
+   --  Complete_Tree). Routes handed in by callers must not carry it.
+   No_Route : constant Routing_Info := (Next_Hop => 0, If_Index => -1, Metric => -1);
+
    type Prefix is record
       Address : IPv4_Address;
       Length  : Prefix_Length;
    end record;
 
-   -- Routing Table Entry: Prefix + Routing Info
    type Route_Entry is record
-      Prefix      : Prefix;
-      Info        : Routing_Info;
+      Route_Prefix : Prefix;
+      Info         : Routing_Info;
    end record;
 
-   -- Array of Routing Entries (for input/output)
    type Routing_Table is array (Positive range <>) of Route_Entry;
+   type Prefix_Array is array (Positive range <>) of Prefix;
 
-   -- Bit Vector: 65,536 bits (1 bit per 16-bit prefix)
-   type Bit_Vector is array (0 .. 65535) of Boolean;
+   --  Segments of an address, as used by the helper functions below.
+   subtype Group_Index   is Integer range 0 .. 1_023;    --  top 10 bits: 64 segments per group
+   subtype Code_Word_Index is Integer range 0 .. 4_095;  --  top 12 bits: 16 segments per code word
+   subtype Segment_Index is Integer range 0 .. 65_535;   --  top 16 bits
 
-   -- Base Index Array: For every 64-bit subsequence in the bit vector
-   type Base_Index_Array is array (0 .. 1023) of Integer;
+   type Lulea_Trie is private;
 
-   -- Code Word: 10-bit value + 6-bit offset
-   type Code_Word is record
-      Value  : Integer range 0 .. 1023;  -- 10 bits
-      Offset : Integer range 0 .. 63;    -- 6 bits
+   type Chunk_Statistics is record
+      Level1_Heads  : Natural;   --  entries in the level-1 data array
+      Level2_Chunks : Natural;
+      Level3_Chunks : Natural;
+      Sparse        : Natural;   --  chunks (levels 2 and 3) by kind
+      Dense         : Natural;
+      Very_Dense    : Natural;
    end record;
 
-   -- Code Word Array: For every 16-bit subsequence in the bit vector
-   type Code_Word_Array is array (0 .. 4095) of Code_Word;
-
-   -- Maptable: 678 rows × 16 columns (for 16-bit bitmask combinations)
-   type Maptable_Array is array (0 .. 677, 0 .. 15) of Integer;
-
-   -- Datum: Either routing info or pointer to second-level structure
-   type Datum_Type is (Direct, Pointer);
-   type Datum is record
-      Kind : Datum_Type;
-      case Kind is
-         when Direct =>
-            Info : Routing_Info;
-         when Pointer =>
-            Index : Integer;  -- Points to second-level structure
-      end case;
-   end record;
-
-   -- Datum Array: For first-level non-zero bits
-   type Datum_Array is array (Positive range <>) of Datum;
-
-   -- Chunk: For second/third-level structures (8-bit prefix matching)
-   type Chunk is record
-      Routing_Infos : Ada.Containers.Vectors.Vector;
-      Is_Indexed    : Boolean;  -- True if using indexed structure
-      -- If Is_Indexed = True, use sub-structure (not implemented here for simplicity)
-   end record;
-
-   -- Chunk Array Type
-   type Chunk_Array is array (Positive range <>) of Chunk;
-
-   -- Luleå Trie Structure (3 levels)
-   type Lulea_Trie is record
-      Bit_Vector      : Bit_Vector;
-      Base_Indexes    : Base_Index_Array;
-      Code_Words      : Code_Word_Array;
-      Maptable        : Maptable_Array;
-      Data           : Datum_Array;
-      Second_Level   : Chunk_Array;
-      Third_Level    : Chunk_Array;
-   end record;
-
-   -- ========================================================================
+   --  ========================================================================
    --  Exceptions
-   -- ========================================================================
+   --  ========================================================================
 
-   -- Raised when a prefix is invalid (e.g., length > 32)
-   Invalid_Prefix_Error : exception;
-
-   -- Raised when the routing table is empty
+   --  A prefix with address bits set below its length, or a bit range outside 0 .. 31.
+   Invalid_Prefix_Error      : exception;
+   --  Not a dotted-decimal IPv4 address.
+   Invalid_Address_Error     : exception;
+   --  A table without entries where one is needed.
    Empty_Routing_Table_Error : exception;
+   --  No prefix matches the address.
+   Lookup_Failure_Error      : exception;
+   --  Duplicate prefix, reserved No_Route info, overlapping or incomplete table.
+   Preprocessing_Error       : exception;
 
-   -- Raised when a lookup fails (no matching prefix)
-   Lookup_Failure_Error : exception;
+   --  ========================================================================
+   --  Preprocessing
+   --  ========================================================================
 
-   -- Raised when preprocessing fails (e.g., overlapping prefixes cannot be split)
-   Preprocessing_Error : exception;
+   --  The pieces of Large_Prefix that Small_Prefix does not cover: one sibling
+   --  prefix per level between the two lengths. Large_Prefix itself when the
+   --  two do not overlap; nothing when Small_Prefix covers Large_Prefix.
+   function Split_Prefix (Large_Prefix : Prefix; Small_Prefix : Prefix) return Prefix_Array;
 
-   -- ========================================================================
-   --  Subprogram Declarations
-   -- ========================================================================
+   --  Fills the gaps of a disjoint table with dummy entries (Info = No_Route),
+   --  using the fewest aligned prefixes. The result is sorted by address and covers
+   --  every address. Preprocessing_Error when entries overlap; Invalid_Prefix_Error
+   --  for a prefix with host bits.
+   function Complete_Tree (Entries : Routing_Table) return Routing_Table;
 
-   -- ========================================================================
-   --  Preprocessing Functions
-   -- ========================================================================
+   --  Resolves overlaps by splitting (longest prefix wins), then completes the
+   --  tree. Empty_Routing_Table_Error for an empty table, Invalid_Prefix_Error
+   --  for a prefix with host bits, Preprocessing_Error for a repeated prefix
+   --  or a route carrying No_Route.
+   function Preprocess_Routing_Table (Entries : Routing_Table) return Routing_Table;
 
-   -- Splits a larger prefix into smaller non-overlapping prefixes
-   -- Input: The prefix to split, the smaller prefix causing the overlap
-   -- Output: Array of smaller prefixes that do not overlap with the smaller prefix
-   function Split_Prefix (
-      Large_Prefix : Prefix;
-      Small_Prefix : Prefix)
-      return Routing_Table;
+   --  ========================================================================
+   --  Core
+   --  ========================================================================
 
-   -- Completes the prefix tree by adding dummy entries for missing ranges
-   -- Input: Routing table with existing entries
-   -- Output: Completed routing table with dummy entries
-   function Complete_Tree (
-      Entries : Routing_Table)
-      return Routing_Table;
+   --  Entries must be as returned by Preprocess_Routing_Table (sorted, disjoint,
+   --  complete); Preprocessing_Error otherwise, Empty_Routing_Table_Error when empty.
+   function Build_Lulea_Trie (Entries : Routing_Table) return Lulea_Trie;
 
-   -- Preprocesses the routing table (splits overlapping prefixes and completes the tree)
-   -- Input: Original routing table
-   -- Output: Preprocessed routing table
-   function Preprocess_Routing_Table (
-      Entries : Routing_Table)
-      return Routing_Table;
+   --  Longest prefix match. Lookup_Failure_Error when no prefix matches.
+   function Lookup (Trie : Lulea_Trie; Address : IPv4_Address) return Routing_Info;
 
-   -- ========================================================================
-   --  Core Luleå Algorithm Functions
-   -- ========================================================================
-
-   -- Builds the Luleå Trie from a preprocessed routing table
-   -- Input: Preprocessed routing table
-   -- Output: Constructed Luleå Trie
-   function Build_Lulea_Trie (
-      Entries : Routing_Table)
-      return Lulea_Trie;
-
-   -- Looks up the longest prefix match for a given IPv4 address
-   -- Input: Luleå Trie, IPv4 address
-   -- Output: Routing info for the longest matching prefix
-   function Lookup (
-      Trie    : Lulea_Trie;
-      Address : IPv4_Address)
-      return Routing_Info;
-
-   -- ========================================================================
-   --  Variant Implementations
-   -- ========================================================================
-
-   -- Original Luleå Algorithm (static, memory-efficient)
+   --  Preprocessing and building in one step, from a table as a caller writes it.
    package Original_Lulea is
-      function Build_Trie (
-         Entries : Routing_Table)
-         return Lulea_Trie;
-
-      function Lookup (
-         Trie    : Lulea_Trie;
-         Address : IPv4_Address)
-         return Routing_Info;
+      function Build_Trie (Entries : Routing_Table) return Lulea_Trie;
+      function Lookup (Trie : Lulea_Trie; Address : IPv4_Address) return Routing_Info;
    end Original_Lulea;
 
-   -- Sundström's 2x Speedup variant (optimized for speed)
-   package Sundstrom_Lulea is
-      -- Cache array types
-      type Cache_Array is array (0 .. 1023) of Routing_Info;
-      type Cache_Valid_Array is array (0 .. 1023) of Boolean;
-      type Optimized_Lulea_Trie is record
-         Trie : Lulea_Trie;
-         -- Additional optimizations (e.g., cached lookups)
-         Cache_Size : Integer := 1024;
-         Cache      : Cache_Array;
-         Cache_Valid : Cache_Valid_Array := (others => False);
-      end record;
+   --  ========================================================================
+   --  Structure access (the arithmetic of a lookup, one step at a time)
+   --  ========================================================================
 
-      function Build_Trie (
-         Entries : Routing_Table)
-         return Optimized_Lulea_Trie;
+   --  Heads before the group of 64 segments that starts at Group * 64.
+   function Compute_Base_Index (Trie : Lulea_Trie; Group : Group_Index) return Natural;
 
-      function Lookup (
-         Trie    : Optimized_Lulea_Trie;
-         Address : IPv4_Address)
-         return Routing_Info;
-   end Sundstrom_Lulea;
+   --  Heads before code word Code_Word inside its group of four code words.
+   function Compute_Offset (Trie : Lulea_Trie; Code_Word : Code_Word_Index) return Natural;
 
-   -- Hybrid Tree LPM variant (supports dynamic updates and IPv6)
-   package Hybrid_Lulea is
-      type Hybrid_Lulea_Trie is record
-         Trie : Lulea_Trie;
-         -- Additional fields for dynamic updates and IPv6 support
-         Supports_IPv6 : Boolean := False;
-         Dynamic_Updates_Enabled : Boolean := False;
-      end record;
+   --  Number of heads at or before Segment inside its 16-segment code word
+   --  (the maptable entry).
+   function Compute_Maptable_Value (Trie : Lulea_Trie; Segment : Segment_Index) return Natural;
 
-      function Build_Trie (
-         Entries : Routing_Table;
-         Enable_IPv6 : Boolean := False;
-         Enable_Dynamic_Updates : Boolean := False)
-         return Hybrid_Lulea_Trie;
+   --  Rows of the maptable: 678.
+   function Maptable_Row_Count return Natural;
 
-      function Lookup (
-         Trie    : Hybrid_Lulea_Trie;
-         Address : IPv4_Address)
-         return Routing_Info;
+   function Statistics (Trie : Lulea_Trie) return Chunk_Statistics;
 
-      -- Dynamic update: Add a new routing entry
-      procedure Add_Entry (
-         Trie    : in out Hybrid_Lulea_Trie;
-         Route   : Route_Entry);
+   --  Size of the structure in the paper's layout: 16-bit code words, base
+   --  indexes, data entries and chunk head positions, plus 12 bytes per
+   --  distinct routing information.
+   function Size_In_Bytes (Trie : Lulea_Trie) return Natural;
 
-      -- Dynamic update: Remove a routing entry
-      procedure Remove_Entry (
-         Trie    : in out Hybrid_Lulea_Trie;
-         Prefix  : Prefix);
-   end Hybrid_Lulea;
+   --  ========================================================================
+   --  Helpers
+   --  ========================================================================
 
-   -- ========================================================================
-   --  Helper Functions
-   -- ========================================================================
+   --  Length bits of Address starting Start bits from the most significant end;
+   --  Start + Length <= 32, Length <= 31, else Invalid_Prefix_Error.
+   function Extract_Bits (Address : IPv4_Address; Start : Integer; Length : Integer) return Integer;
 
-   -- Extracts the first N bits of an IPv4 address
-   function Extract_Bits (
-      Address : IPv4_Address;
-      Start   : Integer;
-      Length  : Integer)
-      return Integer;
+   --  No address bits set below the prefix length.
+   function Is_Valid_Prefix (Pfx : Prefix) return Boolean;
 
-   -- Computes the base index for a given 10-bit segment of the address
-   function Compute_Base_Index (
-      Trie     : Lulea_Trie;
-      Segment  : Integer)
-      return Integer;
+   --  True when some address lies in both prefixes.
+   function Prefixes_Overlap (P1, P2 : Prefix) return Boolean;
 
-   -- Computes the offset for a given 12-bit segment of the address
-   function Compute_Offset (
-      Trie     : Lulea_Trie;
-      Segment  : Integer)
-      return Integer;
+   --  Dotted decimal without padding: 192.168.1.1
+   function IPv4_To_String (Address : IPv4_Address) return String;
 
-   -- Computes the maptable value for a given 16-bit segment of the address
-   function Compute_Maptable_Value (
-      Trie     : Lulea_Trie;
-      Segment  : Integer)
-      return Integer;
+   --  Four decimal fields of 1 .. 3 digits, each at most 255; Invalid_Address_Error otherwise.
+   function String_To_IPv4 (S : String) return IPv4_Address;
 
-   -- Checks if a prefix is valid (length <= 32)
-   function Is_Valid_Prefix (
-      Prefix : Prefix)
-      return Boolean;
+   procedure Print_Route_Entry (Route : Route_Entry);
+   procedure Print_Lulea_Trie (Trie : Lulea_Trie);
 
-   -- Checks if two prefixes overlap
-   function Prefixes_Overlap (
-      P1, P2 : Prefix)
-      return Boolean;
+private
 
-   -- ========================================================================
-   --  Utility Functions
-   -- ========================================================================
+   use Interfaces;
 
-   -- Converts an IPv4 address to a dotted-decimal string
-   function IPv4_To_String (
-      Address : IPv4_Address)
-      return String;
+   type Datum_Kind is (No_Route_Datum, Direct, Pointer);
 
-   -- Converts a dotted-decimal string to an IPv4 address
-   function String_To_IPv4 (
-      S : String)
-      return IPv4_Address;
+   --  Direct: Index is into Infos. Pointer: Index is into Chunks.
+   type Datum is record
+      Kind  : Datum_Kind := No_Route_Datum;
+      Index : Natural    := 0;
+   end record;
 
-   -- Prints a routing entry
-   procedure Print_Route_Entry (
-      Route : Route_Entry);
+   package Datum_Vectors is new Ada.Containers.Vectors (Natural, Datum);
+   package Info_Vectors  is new Ada.Containers.Vectors (Natural, Routing_Info);
 
-   -- Prints the Luleå Trie (for debugging)
-   procedure Print_Lulea_Trie (
-      Trie : Lulea_Trie);
+   type Code_Word is record
+      Value  : Natural range 0 .. 1_023 := 0;   --  maptable row (10 bits)
+      Offset : Natural range 0 ..    63 := 0;   --  heads before this mask in its group (6 bits)
+   end record;
+
+   type Chunk_Kind is (Sparse, Dense, Very_Dense);
+
+   type Head_Positions is array (1 .. 8) of Unsigned_8;
+   type Chunk_Code_Words is array (0 .. 15) of Code_Word;
+   type Chunk_Bases is array (0 .. 3) of Natural;
+
+   type Chunk is record
+      Level      : Positive range 2 .. 3 := 2;
+      Kind       : Chunk_Kind := Sparse;
+      Heads      : Natural := 0;
+      Positions  : Head_Positions := [others => 0];          --  Sparse only
+      Code_Words : Chunk_Code_Words := [others => (0, 0)];   --  Dense, Very_Dense
+      Bases      : Chunk_Bases := [others => 0];             --  Very_Dense only
+      Data       : Datum_Vectors.Vector;
+   end record;
+
+   package Chunk_Vectors is new Ada.Containers.Vectors (Natural, Chunk);
+
+   type Level1_Code_Words is array (Code_Word_Index) of Code_Word;
+   type Level1_Bases is array (Group_Index) of Natural;
+
+   type Lulea_Trie is record
+      Code_Words : Level1_Code_Words := [others => (0, 0)];
+      Bases      : Level1_Bases := [others => 0];
+      Data       : Datum_Vectors.Vector;
+      Infos      : Info_Vectors.Vector;
+      Chunks     : Chunk_Vectors.Vector;
+   end record;
 
 end Lulea_Algorithm;

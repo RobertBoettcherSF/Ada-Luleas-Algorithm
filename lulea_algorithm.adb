@@ -1,559 +1,706 @@
 --  Lulea_Algorithm.adb
---  
---  Package body for the Luleå Algorithm implementation.
---  Implements the Luleå Algorithm for efficient IPv4 routing table lookups.
---  
---  Author: Vibe Code (Mistral AI)
---  Date: 2025
---  
---  Description:
---  This package body provides the full implementation of the Luleå Algorithm,
---  including all variants (Original, Sundström's 2x Speedup, Hybrid Tree LPM).
---  
---  Key Features:
---  - Preprocessing: Splits overlapping prefixes and completes the prefix tree.
---  - Trie Construction: Builds a 3-level compressed trie for efficient lookups.
---  - Lookup: Performs longest prefix matching (LPM) for IPv4 addresses.
---  - Variants: Original, Sundström's 2x Speedup, and Hybrid Tree LPM.
+--
+--  Body of the Luleå algorithm package; the structure is described in the spec.
 
-with Ada.Text_IO; use Ada.Text_IO;
-with Ada.Containers.Vectors;
-with Ada.Strings.Fixed; use Ada.Strings.Fixed;
-with Interfaces; use Interfaces;
+with Ada.Containers;
+with Ada.Text_IO;
 
 package body Lulea_Algorithm is
 
-   -- ========================================================================
-   --  Helper Functions
-   -- ========================================================================
+   use type Ada.Containers.Count_Type;
 
-   -- Extracts the first N bits of an IPv4 address starting at a given position
-   function Extract_Bits (
-      Address : IPv4_Address;
-      Start   : Integer;
-      Length  : Integer)
-      return Integer is
+   package Route_Vectors is new Ada.Containers.Vectors (Positive, Route_Entry);
+   package Mask_Vectors  is new Ada.Containers.Vectors (Natural, Unsigned_16);
+   package Mask_Sorting  is new Mask_Vectors.Generic_Sorting;
+
+   --  ========================================================================
+   --  Prefix arithmetic
+   --  ========================================================================
+
+   --  Number of addresses covered by a prefix of length L.
+   function Block_Size (L : Prefix_Length) return Unsigned_64 is
+     (Unsigned_64 (2) ** (32 - Natural (L)));
+
+   --  A with the bits below the first L bits cleared.
+   function Canonical (A : IPv4_Address; L : Natural) return IPv4_Address is
    begin
-      if Start < 0 or Length < 0 or Start + Length > 32 then
-         raise Invalid_Prefix_Error with "Invalid bit range";
+      if L = 0 then
+         return 0;
+      elsif L = 32 then
+         return A;
       end if;
+      return A - A mod 2 ** (32 - L);
+   end Canonical;
 
-      -- Shift the address right by (32 - Start - Length) bits to align the desired bits
-      -- Then mask with (2^Length - 1) to extract the bits
-      declare
-         Shifted : IPv4_Address := Address / (2 ** (32 - Start - Length));
-         Mask    : IPv4_Address := (2 ** Length) - 1;
-      begin
-         return Integer(Shifted and Mask);
-      end;
-   end Extract_Bits;
+   --  P contains A (P is assumed to be valid).
+   function Covers (P : Prefix; A : IPv4_Address) return Boolean is
+     (Canonical (A, Natural (P.Length)) = P.Address);
 
-   -- Checks if a prefix is valid (length <= 32)
-   function Is_Valid_Prefix (
-      Prefix : Prefix)
-      return Boolean is
+   function Is_Valid_Prefix (Pfx : Prefix) return Boolean is
+     (Canonical (Pfx.Address, Natural (Pfx.Length)) = Pfx.Address);
+
+   function Prefixes_Overlap (P1, P2 : Prefix) return Boolean is
+      Common : constant Natural := Natural'Min (Natural (P1.Length), Natural (P2.Length));
    begin
-      return Prefix.Length <= 32;
-   end Is_Valid_Prefix;
-
-   -- Checks if two prefixes overlap
-   function Prefixes_Overlap (
-      P1, P2 : Prefix)
-      return Boolean is
-   begin
-      -- Two prefixes overlap if one is a prefix of the other or they share a common prefix
-      -- Extract the common prefix length
-      declare
-         Common_Length : Integer := Integer'Min(P1.Length, P2.Length);
-         P1_Common     : IPv4_Address := P1.Address / (2 ** (32 - Common_Length));
-         P2_Common     : IPv4_Address := P2.Address / (2 ** (32 - Common_Length));
-      begin
-         return P1_Common = P2_Common;
-      end;
+      return Canonical (P1.Address, Common) = Canonical (P2.Address, Common);
    end Prefixes_Overlap;
 
-   -- Converts an IPv4 address to a dotted-decimal string
-   function IPv4_To_String (
-      Address : IPv4_Address)
-      return String is
+   function Extract_Bits (Address : IPv4_Address; Start : Integer; Length : Integer) return Integer is
    begin
-      declare
-         B1 : Integer := Integer(Address and 16#FF000000#) / 16#1000000#;
-         B2 : Integer := Integer(Address and 16#00FF0000#) / 16#10000#;
-         B3 : Integer := Integer(Address and 16#0000FF00#) / 16#100#;
-         B4 : Integer := Integer(Address and 16#000000FF#);
-      begin
-         return B1'Image & "." & B2'Image & "." & B3'Image & "." & B4'Image;
-      end;
+      if Start < 0 or else Length < 0 or else Length > 31 or else Start + Length > 32 then
+         raise Invalid_Prefix_Error with "invalid bit range" & Start'Image & Length'Image;
+      end if;
+      if Length = 0 then
+         return 0;
+      end if;
+      return Integer ((Address / 2 ** (32 - Start - Length)) mod 2 ** Length);
+   end Extract_Bits;
+
+   --  ========================================================================
+   --  Text conversion
+   --  ========================================================================
+
+   function Trim_Image (N : Natural) return String is
+      S : constant String := Natural'Image (N);
+   begin
+      return S (S'First + 1 .. S'Last);
+   end Trim_Image;
+
+   function IPv4_To_String (Address : IPv4_Address) return String is
+   begin
+      return Trim_Image (Natural (Address / 2 ** 24)) & "."
+        & Trim_Image (Natural ((Address / 2 ** 16) mod 256)) & "."
+        & Trim_Image (Natural ((Address / 2 ** 8) mod 256)) & "."
+        & Trim_Image (Natural (Address mod 256));
    end IPv4_To_String;
 
-   -- Converts a dotted-decimal string to an IPv4 address
-   function String_To_IPv4 (
-      S : String)
-      return IPv4_Address is
+   function String_To_IPv4 (S : String) return IPv4_Address is
+      Result : Unsigned_64 := 0;
+      Field  : Natural := 0;
+      Digits_In_Field : Natural := 0;
+      Dots   : Natural := 0;
    begin
-      -- Simple parser for dotted-decimal (e.g., "192.168.1.1")
-      -- Note: This is a simplified implementation; a full parser would handle errors.
-      declare
-         Parts : array (1 .. 4) of Integer := (others => 0);
-         Index : Integer := 1;
-         Start : Integer := 1;
-      begin
-         for I in 1 .. 4 loop
-            while Index <= S'Length and then S(Index) /= '.' loop
-               Index := Index + 1;
-            end loop;
-            Parts(I) := Integer'Value(S(Start .. Index - 1));
-            Start := Index + 1;
-            Index := Index + 1;
-         end loop;
-         return IPv4_Address(Parts(1) * 256**3 + Parts(2) * 256**2 + Parts(3) * 256 + Parts(4));
-      end;
-   exception
-      when others =>
-         raise Invalid_Prefix_Error with "Invalid IPv4 address string";
+      for C of S loop
+         if C in '0' .. '9' then
+            Field := Field * 10 + (Character'Pos (C) - Character'Pos ('0'));
+            Digits_In_Field := Digits_In_Field + 1;
+            if Digits_In_Field > 3 or else Field > 255 then
+               raise Invalid_Address_Error with "field out of range in '" & S & "'";
+            end if;
+         elsif C = '.' then
+            if Digits_In_Field = 0 or else Dots = 3 then
+               raise Invalid_Address_Error with "misplaced '.' in '" & S & "'";
+            end if;
+            Result := Result * 256 + Unsigned_64 (Field);
+            Dots := Dots + 1;
+            Field := 0;
+            Digits_In_Field := 0;
+         else
+            raise Invalid_Address_Error with "unexpected character in '" & S & "'";
+         end if;
+      end loop;
+      if Digits_In_Field = 0 or else Dots /= 3 then
+         raise Invalid_Address_Error with "not four fields: '" & S & "'";
+      end if;
+      return IPv4_Address (Result * 256 + Unsigned_64 (Field));
    end String_To_IPv4;
 
-   -- Prints a routing entry
-   procedure Print_Routing_Entry (
-      Entry : Routing_Entry) is
-   begin
-      Put_Line("Prefix: " & IPv4_To_String(Entry.Prefix.Address) & "/" & Entry.Prefix.Length'Image);
-      Put_Line("  Next Hop: " & IPv4_To_String(Entry.Info.Next_Hop));
-      Put_Line("  Interface: " & Entry.Info.Interface'Image);
-      Put_Line("  Metric: " & Entry.Info.Metric'Image);
-   end Print_Routing_Entry;
+   --  ========================================================================
+   --  Maptable: all 16-bit masks that complete-tree leaves can produce
+   --  ========================================================================
+   --
+   --  Bit j of a mask is set when segment j of the 16-segment block starts a
+   --  leaf. A tree of height h is one leaf (bit 0 only) or two trees of height
+   --  h - 1 side by side: 1, 2, 5, 26, 677 shapes for h = 0 .. 4. A block that
+   --  lies inside a leaf of an earlier block has no head: the all-zero mask.
 
-   -- ========================================================================
-   --  Preprocessing Functions
-   -- ========================================================================
+   Row_Count : constant := 678;
 
-   -- Splits a larger prefix into smaller non-overlapping prefixes
-   function Split_Prefix (
-      Large_Prefix : Prefix;
-      Small_Prefix : Prefix)
-      return Routing_Table is
+   type Mask_Array is array (0 .. Row_Count - 1) of Unsigned_16;
+   type Row is array (0 .. 15) of Natural range 0 .. 16;
+   type Row_Array is array (0 .. Row_Count - 1) of Row;
+
+   function Shapes (Height : Natural) return Mask_Vectors.Vector is
+      Result : Mask_Vectors.Vector;
    begin
-      -- Check if the prefixes overlap
-      if not Prefixes_Overlap(Large_Prefix, Small_Prefix) then
-         -- No overlap, return the large prefix as-is
-         return (1 => (Prefix => Large_Prefix, Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+      Result.Append (1);
+      if Height > 0 then
+         declare
+            Half  : constant Mask_Vectors.Vector := Shapes (Height - 1);
+            Shift : constant Natural := 2 ** (Height - 1);
+         begin
+            for L of Half loop
+               for R of Half loop
+                  Result.Append (L or Shift_Left (R, Shift));
+               end loop;
+            end loop;
+         end;
       end if;
+      return Result;
+   end Shapes;
 
-      -- Check if the small prefix is a prefix of the large prefix
+   function Make_Masks return Mask_Array is
+      V      : Mask_Vectors.Vector := Shapes (4);
+      Result : Mask_Array := [others => 0];
+   begin
+      V.Append (0);
+      Mask_Sorting.Sort (V);
+      if V.Length /= Row_Count then
+         raise Program_Error with "maptable has" & V.Length'Image & " masks, expected 678";
+      end if;
+      for I in Result'Range loop
+         Result (I) := V (I);
+      end loop;
+      return Result;
+   end Make_Masks;
+
+   function Make_Rows (Masks : Mask_Array) return Row_Array is
+      Result : Row_Array := [others => [others => 0]];
+   begin
+      for I in Masks'Range loop
+         declare
+            Count : Natural := 0;
+         begin
+            for J in 0 .. 15 loop
+               if (Masks (I) and Shift_Left (1, J)) /= 0 then
+                  Count := Count + 1;
+               end if;
+               Result (I) (J) := Count;
+            end loop;
+         end;
+      end loop;
+      return Result;
+   end Make_Rows;
+
+   Masks : constant Mask_Array := Make_Masks;
+   Rows  : constant Row_Array := Make_Rows (Masks);
+
+   --  Row number of a mask (binary search; Masks is sorted).
+   function Mask_Index (Mask : Unsigned_16) return Natural is
+      Low  : Natural := Masks'First;
+      High : Natural := Masks'Last;
+   begin
+      while Low <= High loop
+         declare
+            Mid : constant Natural := (Low + High) / 2;
+         begin
+            if Masks (Mid) = Mask then
+               return Mid;
+            elsif Masks (Mid) < Mask then
+               Low := Mid + 1;
+            else
+               High := Mid - 1;
+            end if;
+         end;
+      end loop;
+      raise Preprocessing_Error with "bit mask is not the leaf pattern of a complete prefix tree";
+   end Mask_Index;
+
+   function Maptable_Row_Count return Natural is (Row_Count);
+
+   --  ========================================================================
+   --  Preprocessing
+   --  ========================================================================
+
+   function Split_Prefix (Large_Prefix : Prefix; Small_Prefix : Prefix) return Prefix_Array is
+   begin
+      if not Prefixes_Overlap (Large_Prefix, Small_Prefix) then
+         return [1 => Large_Prefix];
+      elsif Small_Prefix.Length <= Large_Prefix.Length then
+         return Prefix_Array'[1 .. 0 => Large_Prefix];
+      end if;
       declare
-         Small_Address : IPv4_Address := Small_Prefix.Address / (2 ** (32 - Small_Prefix.Length));
-         Large_Address : IPv4_Address := Large_Prefix.Address / (2 ** (32 - Small_Prefix.Length));
+         Count  : constant Natural := Natural (Small_Prefix.Length - Large_Prefix.Length);
+         Result : Prefix_Array (1 .. Count);
       begin
-         if Small_Address = Large_Address then
-            -- Small prefix is a prefix of the large prefix; split the large prefix
-            -- into two prefixes that do not overlap with the small prefix
+         --  At each length K between the two, the sibling of Small_Prefix's
+         --  ancestor of length K lies inside Large_Prefix and misses Small_Prefix.
+         for I in Result'Range loop
             declare
-               Split_Length : Integer := Small_Prefix.Length + 1;
-               Mask         : IPv4_Address := 2 ** (32 - Split_Length);
-               Base_Address : IPv4_Address := Large_Prefix.Address / (2 ** (32 - Split_Length)) * (2 ** (32 - Split_Length));
-               New_Prefix1  : Prefix := (Address => Base_Address, Length => Split_Length);
-               New_Prefix2  : Prefix := (Address => Base_Address + Mask, Length => Split_Length);
+               K : constant Natural := Natural (Large_Prefix.Length) + I;
             begin
-               return (
-                  (Prefix => New_Prefix1, Info => (Next_Hop => 0, Interface => 0, Metric => 0)),
-                  (Prefix => New_Prefix2, Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-               );
+               Result (I) :=
+                 (Address => Canonical (Small_Prefix.Address, K) xor IPv4_Address (2 ** (32 - K)),
+                  Length  => Prefix_Length (K));
             end;
-         else
-            -- No overlap or small prefix is not a prefix of the large prefix
-            return (1 => (Prefix => Large_Prefix, Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
-         end if;
+         end loop;
+         return Result;
       end;
    end Split_Prefix;
 
-   -- Completes the prefix tree by adding dummy entries for missing ranges
-   function Complete_Tree (
-      Entries : Routing_Table)
-      return Routing_Table is
+   function To_Table (V : Route_Vectors.Vector) return Routing_Table is
+      Result : Routing_Table (1 .. Natural (V.Length));
    begin
-      -- This is a simplified implementation. A full implementation would:
-      -- 1. Identify all prefixes in the routing table.
-      -- 2. For every possible 32-bit address, check if it is covered by a prefix.
-      -- 3. Add dummy entries for uncovered ranges.
-      -- For simplicity, we assume the input is already complete or add a default route.
-      
-      if Entries'Length = 0 then
-         -- Add a default route (0.0.0.0/0)
-         return (
-            (Prefix => (Address => 0, Length => 0), Info => (Next_Hop => 0, Interface => 0, Metric => 0))
-         );
-      else
-         -- For now, return the entries as-is (assume they are complete)
-         return Entries;
-      end if;
+      for I in Result'Range loop
+         Result (I) := V (I);
+      end loop;
+      return Result;
+   end To_Table;
+
+   --  Appends dummy entries covering [From, To): largest aligned blocks first.
+   procedure Add_Gap (Result : in out Route_Vectors.Vector; From, To : Unsigned_64) is
+      Cur : Unsigned_64 := From;
+   begin
+      while Cur < To loop
+         declare
+            Size : Unsigned_64 := (if Cur = 0 then 2 ** 32 else Cur and (not Cur + 1));
+            Bits : Natural := 32;
+         begin
+            while Size > To - Cur loop
+               Size := Size / 2;
+            end loop;
+            while Unsigned_64 (2) ** (32 - Bits) < Size loop
+               Bits := Bits - 1;
+            end loop;
+            Result.Append
+              (Route_Entry'(Route_Prefix => (Address => IPv4_Address (Cur), Length => Prefix_Length (Bits)),
+                            Info         => No_Route));
+            Cur := Cur + Size;
+         end;
+      end loop;
+   end Add_Gap;
+
+   function By_Address (L, R : Route_Entry) return Boolean is
+     (L.Route_Prefix.Address < R.Route_Prefix.Address
+      or else (L.Route_Prefix.Address = R.Route_Prefix.Address
+               and then L.Route_Prefix.Length < R.Route_Prefix.Length));
+
+   function By_Length (L, R : Route_Entry) return Boolean is
+     (L.Route_Prefix.Length < R.Route_Prefix.Length
+      or else (L.Route_Prefix.Length = R.Route_Prefix.Length
+               and then L.Route_Prefix.Address < R.Route_Prefix.Address));
+
+   package Address_Sorting is new Route_Vectors.Generic_Sorting (By_Address);
+   package Length_Sorting  is new Route_Vectors.Generic_Sorting (By_Length);
+
+   function Complete_Tree (Entries : Routing_Table) return Routing_Table is
+      V      : Route_Vectors.Vector;
+      Result : Route_Vectors.Vector;
+      Next   : Unsigned_64 := 0;
+   begin
+      for E of Entries loop
+         if not Is_Valid_Prefix (E.Route_Prefix) then
+            raise Invalid_Prefix_Error with
+              IPv4_To_String (E.Route_Prefix.Address) & "/" & Trim_Image (Natural (E.Route_Prefix.Length));
+         end if;
+         V.Append (E);
+      end loop;
+      Address_Sorting.Sort (V);
+      for E of V loop
+         declare
+            Start : constant Unsigned_64 := Unsigned_64 (E.Route_Prefix.Address);
+         begin
+            if Start < Next then
+               raise Preprocessing_Error with
+                 "overlapping prefixes at " & IPv4_To_String (E.Route_Prefix.Address);
+            end if;
+            Add_Gap (Result, Next, Start);
+            Result.Append (E);
+            Next := Start + Block_Size (E.Route_Prefix.Length);
+         end;
+      end loop;
+      Add_Gap (Result, Next, 2 ** 32);
+      return To_Table (Result);
    end Complete_Tree;
 
-   -- Preprocesses the routing table (splits overlapping prefixes and completes the tree)
-   function Preprocess_Routing_Table (
-      Entries : Routing_Table)
-      return Routing_Table is
+   function Preprocess_Routing_Table (Entries : Routing_Table) return Routing_Table is
+      By_Len : Route_Vectors.Vector;
+      Pieces : Route_Vectors.Vector;   --  disjoint, sorted by address
+
+      --  Index of the last piece starting at or before A; 0 when there is none.
+      function Find_Piece (A : IPv4_Address) return Natural is
+         Low    : Natural := 1;
+         High   : Natural := Natural (Pieces.Length);
+         Result : Natural := 0;
+      begin
+         while Low <= High loop
+            declare
+               Mid : constant Natural := (Low + High) / 2;
+            begin
+               if Pieces (Mid).Route_Prefix.Address <= A then
+                  Result := Mid;
+                  Low := Mid + 1;
+               else
+                  High := Mid - 1;
+               end if;
+            end;
+         end loop;
+         return Result;
+      end Find_Piece;
    begin
       if Entries'Length = 0 then
-         raise Empty_Routing_Table_Error with "Routing table is empty";
+         raise Empty_Routing_Table_Error with "empty routing table";
       end if;
+      for E of Entries loop
+         if not Is_Valid_Prefix (E.Route_Prefix) then
+            raise Invalid_Prefix_Error with
+              IPv4_To_String (E.Route_Prefix.Address) & "/" & Trim_Image (Natural (E.Route_Prefix.Length));
+         end if;
+         if E.Info = No_Route then
+            raise Preprocessing_Error with "route carries the reserved No_Route information";
+         end if;
+         By_Len.Append (E);
+      end loop;
+      Length_Sorting.Sort (By_Len);
+      for I in 2 .. Natural (By_Len.Length) loop
+         if By_Len (I).Route_Prefix = By_Len (I - 1).Route_Prefix then
+            raise Preprocessing_Error with
+              "prefix given twice: " & IPv4_To_String (By_Len (I).Route_Prefix.Address);
+         end if;
+      end loop;
 
-      -- Step 1: Split overlapping prefixes
-      declare
-         Processed_Entries : Ada.Containers.Vectors.Vector;
-      begin
-         for I in Entries'Range loop
-            declare
-               Current_Entry : Routing_Entry := Entries(I);
-               Split_Entries : Routing_Table := (1 => Current_Entry);
-            begin
-               -- Check for overlaps with all other entries
-               for J in Entries'Range loop
-                  if I /= J then
-                     declare
-                        Other_Entry : Routing_Entry := Entries(J);
-                        New_Split   : Routing_Table;
-                     begin
-                        if Prefixes_Overlap(Current_Entry.Prefix, Other_Entry.Prefix) then
-                           -- Split the current entry to avoid overlap
-                           New_Split := Split_Prefix(Current_Entry.Prefix, Other_Entry.Prefix);
-                           -- Replace the current entry with the split entries
-                           Split_Entries := New_Split;
-                        end if;
-                     end;
-                  end if;
-               end loop;
-
-               -- Add the split entries to the processed list
-               for Entry of Split_Entries loop
-                  Processed_Entries.Append(Entry);
-               end loop;
-            end;
-         end loop;
-
-         -- Step 2: Complete the tree
+      --  Shortest prefixes first, so a new route is never shorter than a piece it meets:
+      --  it either lies inside one piece (split that piece around it) or touches none.
+      for E of By_Len loop
          declare
-            Completed_Entries : Routing_Table := Complete_Tree(
-               Routing_Table(Processed_Entries.To_Vector))
+            I : constant Natural := Find_Piece (E.Route_Prefix.Address);
          begin
-            return Completed_Entries;
+            if I > 0 and then Covers (Pieces (I).Route_Prefix, E.Route_Prefix.Address) then
+               declare
+                  Old   : constant Route_Entry := Pieces (I);
+                  Parts : constant Prefix_Array := Split_Prefix (Old.Route_Prefix, E.Route_Prefix);
+                  Fresh : Route_Vectors.Vector;
+               begin
+                  for P of Parts loop
+                     Fresh.Append (Route_Entry'(Route_Prefix => P, Info => Old.Info));
+                  end loop;
+                  Fresh.Append (E);
+                  Address_Sorting.Sort (Fresh);
+                  Pieces.Delete (I);
+                  for K in 1 .. Natural (Fresh.Length) loop
+                     Pieces.Insert (I + K - 1, Fresh (K));
+                  end loop;
+               end;
+            else
+               Pieces.Insert (I + 1, E);
+            end if;
          end;
-      end;
+      end loop;
+      return Complete_Tree (To_Table (Pieces));
    end Preprocess_Routing_Table;
 
-   -- ========================================================================
-   --  Core Luleå Algorithm Functions
-   -- ========================================================================
+   --  ========================================================================
+   --  Building the trie
+   --  ========================================================================
 
-   -- Computes the base index for a given 10-bit segment of the address
-   function Compute_Base_Index (
-      Trie     : Lulea_Trie;
-      Segment  : Integer)
-      return Integer is
+   type Bit_Array is array (Natural range <>) of Boolean;
+   type Word_Array is array (Natural range <>) of Code_Word;
+   type Base_Array is array (Natural range <>) of Natural;
+
+   --  Turns a bit vector (a multiple of 16 bits) into code words and base indexes.
+   --  Grouped: the offset counts heads inside a group of four code words and Bases
+   --  gives the heads before each group (level 1, very dense chunks). Not grouped:
+   --  the offset counts all heads before the code word (dense chunks, at most 63).
+   procedure Compress
+     (Bits : Bit_Array; Grouped : Boolean; Words : out Word_Array; Bases : out Base_Array)
+   is
+      Heads_Before  : Natural := 0;
+      Group_Before  : Natural := 0;
    begin
-      return Trie.Base_Indexes(Segment);
-   end Compute_Base_Index;
-
-   -- Computes the offset for a given 12-bit segment of the address
-   function Compute_Offset (
-      Trie     : Lulea_Trie;
-      Segment  : Integer)
-      return Integer is
-   begin
-      return Trie.Code_Words(Segment).Offset;
-   end Compute_Offset;
-
-   -- Computes the maptable value for a given 16-bit segment of the address
-   function Compute_Maptable_Value (
-      Trie     : Lulea_Trie;
-      Segment  : Integer)
-      return Integer is
-   begin
-      declare
-         Code_Word : Code_Word := Trie.Code_Words(Segment);
-         Maptable_Index : Integer := Code_Word.Value;
-         Bits_13_16 : Integer := Segment and 15;  -- Bits 13-16 of the address
-      begin
-         return Trie.Maptable(Maptable_Index, Bits_13_16);
-      end;
-   end Compute_Maptable_Value;
-
-   -- Builds the Luleå Trie from a preprocessed routing table
-   function Build_Lulea_Trie (
-      Entries : Routing_Table)
-      return Lulea_Trie is
-   begin
-      -- Initialize the trie structure
-      declare
-         Trie : Lulea_Trie;
-      begin
-         -- Step 1: Initialize the bit vector (all zeros)
-         Trie.Bit_Vector := (others => False);
-
-         -- Step 2: Set bits in the bit vector for each prefix
-         for Entry of Entries loop
-            declare
-               Prefix_16 : Integer := Extract_Bits(Entry.Prefix.Address, 0, 16);
-            begin
-               Trie.Bit_Vector(Prefix_16) := True;
-            end;
-         end loop;
-
-         -- Step 3: Build the base index array
-         -- For every 64-bit subsequence in the bit vector, find the first set bit
-         for I in 0 .. 1023 loop
-            declare
-               Start : Integer := I * 64;
-               Found : Boolean := False;
-               Index : Integer := Start;
-            begin
-               while Index < Start + 64 and not Found loop
-                  if Trie.Bit_Vector(Index) then
-                     Trie.Base_Indexes(I) := Index;
-                     Found := True;
-                  else
-                     Index := Index + 1;
-                  end if;
-               end loop;
-               if not Found then
-                  Trie.Base_Indexes(I) := -1;  -- No set bit in this subsequence
-               end if;
-            end;
-         end loop;
-
-         -- Step 4: Build the code word array
-         -- For every 16-bit subsequence in the bit vector, compute the code word
-         for I in 0 .. 4095 loop
-            declare
-               Start : Integer := I * 16;
-               Count : Integer := 0;
-               First_Index : Integer := -1;
-            begin
-               for J in Start .. Start + 15 loop
-                  if Trie.Bit_Vector(J) then
-                     Count := Count + 1;
-                     if First_Index = -1 then
-                        First_Index := J;
-                     end if;
-                  end if;
-               end loop;
-
-               -- Compute the offset (position of the first set bit in the 16-bit subsequence)
-               if First_Index /= -1 then
-                  Trie.Code_Words(I).Offset := First_Index - Start;
-               else
-                  Trie.Code_Words(I).Offset := 0;
-               end if;
-
-               -- Compute the value (index into the maptable)
-               -- For simplicity, we use a fixed value (in a real implementation, this would be computed)
-               Trie.Code_Words(I).Value := 0;
-            end;
-         end loop;
-
-         -- Step 5: Initialize the maptable (simplified)
-         -- In a real implementation, this would be precomputed based on the bit vector
-         Trie.Maptable := (others => (others => 0));
-
-         -- Step 6: Build the datum array
-         -- For each set bit in the bit vector, add a datum
+      Bases := [others => 0];
+      for B in 0 .. Bits'Length / 16 - 1 loop
          declare
-            Datum_Count : Integer := 0;
+            Mask : Unsigned_16 := 0;
+            Ones : Natural := 0;
          begin
-            for I in 0 .. 65535 loop
-               if Trie.Bit_Vector(I) then
-                  Datum_Count := Datum_Count + 1;
+            if B mod 4 = 0 then
+               Group_Before := Heads_Before;
+               if Grouped then
+                  Bases (B / 4) := Heads_Before;
+               end if;
+            end if;
+            for J in 0 .. 15 loop
+               if Bits (Bits'First + B * 16 + J) then
+                  Mask := Mask or Shift_Left (1, J);
+                  Ones := Ones + 1;
                end if;
             end loop;
-            Trie.Data := (1 .. Datum_Count => (Kind => Direct, Info => (Next_Hop => 0, Interface => 0, Metric => 0)));
+            Words (B) :=
+              (Value  => Mask_Index (Mask),
+               Offset => (if Grouped then Heads_Before - Group_Before else Heads_Before));
+            Heads_Before := Heads_Before + Ones;
          end;
+      end loop;
+   end Compress;
 
-         -- Step 7: Initialize second and third levels (simplified)
-         Trie.Second_Level := (1 .. 100 => (Routing_Infos => Ada.Containers.Vectors.Empty_Vector, Is_Indexed => False));
-         Trie.Third_Level := (1 .. 100 => (Routing_Infos => Ada.Containers.Vectors.Empty_Vector, Is_Indexed => False));
+   function Datum_Of (T : in out Lulea_Trie; Info : Routing_Info) return Datum is
+   begin
+      if Info = No_Route then
+         return (Kind => No_Route_Datum, Index => 0);
+      end if;
+      --  Pieces of one route sit side by side: share their information.
+      if T.Infos.Is_Empty or else T.Infos.Last_Element /= Info then
+         T.Infos.Append (Info);
+      end if;
+      return (Kind => Direct, Index => Natural (T.Infos.Length) - 1);
+   end Datum_Of;
 
-         return Trie;
-      end;
+   --  Builds the chunk for the entries inside one level-1 segment (Level 2, 8 more
+   --  bits) or one level-2 key (Level 3) and returns its number in T.Chunks.
+   function Make_Chunk (T : in out Lulea_Trie; Entries : Routing_Table; Level : Positive) return Natural is
+      Leaf_Max : constant Prefix_Length := (if Level = 2 then 24 else 32);
+      Shift    : constant Natural := (if Level = 2 then 8 else 0);
+
+      Pos : array (1 .. 256) of Natural;
+      Dat : array (1 .. 256) of Datum;
+      N   : Natural := 0;
+      I   : Positive := Entries'First;
+      C   : Chunk;
+   begin
+      C.Level := Level;
+      while I <= Entries'Last loop
+         declare
+            E   : constant Route_Entry := Entries (I);
+            Key : constant Natural := Natural ((E.Route_Prefix.Address / 2 ** Shift) mod 256);
+         begin
+            N := N + 1;
+            Pos (N) := Key;
+            if E.Route_Prefix.Length <= Leaf_Max then
+               Dat (N) := Datum_Of (T, E.Info);
+               I := I + 1;
+            else
+               --  Longer prefixes below this key: all entries with the same key.
+               declare
+                  J : Positive := I;
+               begin
+                  while J <= Entries'Last
+                    and then Natural ((Entries (J).Route_Prefix.Address / 2 ** Shift) mod 256) = Key
+                  loop
+                     J := J + 1;
+                  end loop;
+                  Dat (N) := (Kind => Pointer, Index => Make_Chunk (T, Entries (I .. J - 1), Level + 1));
+                  I := J;
+               end;
+            end if;
+         end;
+      end loop;
+
+      C.Heads := N;
+      for K in 1 .. N loop
+         C.Data.Append (Dat (K));
+      end loop;
+      if N <= 8 then
+         C.Kind := Sparse;
+         for K in 1 .. N loop
+            C.Positions (K) := Unsigned_8 (Pos (K));
+         end loop;
+      else
+         declare
+            Bits  : Bit_Array (0 .. 255) := [others => False];
+            Words : Word_Array (0 .. 15);
+            Bases : Base_Array (0 .. 3);
+         begin
+            for K in 1 .. N loop
+               Bits (Pos (K)) := True;
+            end loop;
+            C.Kind := (if N <= 63 then Dense else Very_Dense);
+            Compress (Bits, Grouped => C.Kind = Very_Dense, Words => Words, Bases => Bases);
+            for K in Words'Range loop
+               C.Code_Words (K) := Words (K);
+            end loop;
+            for K in Bases'Range loop
+               C.Bases (K) := Bases (K);
+            end loop;
+         end;
+      end if;
+      T.Chunks.Append (C);
+      return Natural (T.Chunks.Length) - 1;
+   end Make_Chunk;
+
+   function Build_Lulea_Trie (Entries : Routing_Table) return Lulea_Trie is
+      T     : Lulea_Trie;
+      Bits  : Bit_Array (0 .. 65_535) := [others => False];
+      Words : Word_Array (0 .. 4_095);
+      Bases : Base_Array (0 .. 1_023);
+      Next  : Unsigned_64 := 0;
+      I     : Positive;
+   begin
+      if Entries'Length = 0 then
+         raise Empty_Routing_Table_Error with "empty routing table";
+      end if;
+
+      --  Must be preprocessed: valid prefixes, sorted, no overlap, no gap.
+      for E of Entries loop
+         if not Is_Valid_Prefix (E.Route_Prefix) then
+            raise Invalid_Prefix_Error with IPv4_To_String (E.Route_Prefix.Address);
+         end if;
+         if Unsigned_64 (E.Route_Prefix.Address) /= Next then
+            raise Preprocessing_Error with
+              "table is not sorted, disjoint and complete at " & IPv4_To_String (E.Route_Prefix.Address);
+         end if;
+         Next := Next + Block_Size (E.Route_Prefix.Length);
+      end loop;
+      if Next /= 2 ** 32 then
+         raise Preprocessing_Error with "table does not cover the whole address space";
+      end if;
+
+      --  Level 1: one head per leaf of length <= 16, one per segment that has longer prefixes.
+      I := Entries'First;
+      while I <= Entries'Last loop
+         declare
+            E   : constant Route_Entry := Entries (I);
+            Seg : constant Natural := Natural (E.Route_Prefix.Address / 65_536);
+         begin
+            Bits (Seg) := True;
+            if E.Route_Prefix.Length <= 16 then
+               T.Data.Append (Datum_Of (T, E.Info));
+               I := I + 1;
+            else
+               declare
+                  J : Positive := I;
+               begin
+                  while J <= Entries'Last
+                    and then Natural (Entries (J).Route_Prefix.Address / 65_536) = Seg
+                  loop
+                     J := J + 1;
+                  end loop;
+                  T.Data.Append (Datum'(Kind  => Pointer,
+                                        Index => Make_Chunk (T, Entries (I .. J - 1), 2)));
+                  I := J;
+               end;
+            end if;
+         end;
+      end loop;
+
+      Compress (Bits, Grouped => True, Words => Words, Bases => Bases);
+      for K in Words'Range loop
+         T.Code_Words (K) := Words (K);
+      end loop;
+      for K in Bases'Range loop
+         T.Bases (K) := Bases (K);
+      end loop;
+      return T;
    end Build_Lulea_Trie;
 
-   -- Looks up the longest prefix match for a given IPv4 address
-   function Lookup (
-      Trie    : Lulea_Trie;
-      Address : IPv4_Address)
-      return Routing_Info is
-   begin
-      -- Step 1: Extract the first 16 bits of the address
-      declare
-         Prefix_16 : Integer := Extract_Bits(Address, 0, 16);
-      begin
-         -- Step 2: Check if the bit is set in the bit vector
-         if not Trie.Bit_Vector(Prefix_16) then
-            raise Lookup_Failure_Error with "No matching prefix found";
-         end if;
+   --  ========================================================================
+   --  Lookup
+   --  ========================================================================
 
-         -- Step 3: Compute the base index, offset, and maptable value
-         declare
-            Segment_10 : Integer := Extract_Bits(Address, 0, 10);
-            Segment_12 : Integer := Extract_Bits(Address, 0, 12);
-            Base_Index  : Integer := Compute_Base_Index(Trie, Segment_10);
-            Offset      : Integer := Compute_Offset(Trie, Segment_12);
-            Maptable_Value : Integer := Compute_Maptable_Value(Trie, Segment_12);
-            Datum_Index : Integer := Base_Index + Offset + Maptable_Value;
-         begin
-            -- Step 4: Retrieve the datum
-            if Datum_Index >= 1 and Datum_Index <= Trie.Data'Length then
-               declare
-                  Datum : Datum := Trie.Data(Datum_Index);
-               begin
-                  case Datum.Kind is
-                     when Direct =>
-                        return Datum.Info;
-                     when Pointer =>
-                        -- For simplicity, return a default routing info
-                        return (Next_Hop => 0, Interface => 0, Metric => 0);
-                  end case;
-               end;
-            else
-               raise Lookup_Failure_Error with "Invalid datum index";
-            end if;
-         end;
-      end;
+   function Chunk_Datum (C : Chunk; Key : Natural) return Datum is
+   begin
+      case C.Kind is
+         when Sparse =>
+            for I in reverse 1 .. C.Heads loop
+               if Natural (C.Positions (I)) <= Key then
+                  return C.Data (I - 1);
+               end if;
+            end loop;
+            raise Program_Error with "chunk without a head at position 0";
+         when Dense =>
+            declare
+               W : constant Code_Word := C.Code_Words (Key / 16);
+            begin
+               return C.Data (W.Offset + Rows (W.Value) (Key mod 16) - 1);
+            end;
+         when Very_Dense =>
+            declare
+               W : constant Code_Word := C.Code_Words (Key / 16);
+            begin
+               return C.Data (C.Bases (Key / 64) + W.Offset + Rows (W.Value) (Key mod 16) - 1);
+            end;
+      end case;
+   end Chunk_Datum;
+
+   function Lookup (Trie : Lulea_Trie; Address : IPv4_Address) return Routing_Info is
+      Segment : constant Segment_Index := Segment_Index (Address / 65_536);
+      W       : constant Code_Word := Trie.Code_Words (Segment / 16);
+      D       : Datum :=
+        Trie.Data (Trie.Bases (Segment / 64) + W.Offset + Rows (W.Value) (Segment mod 16) - 1);
+   begin
+      if D.Kind = Pointer then
+         D := Chunk_Datum (Trie.Chunks (D.Index), Natural ((Address / 256) mod 256));
+         if D.Kind = Pointer then
+            D := Chunk_Datum (Trie.Chunks (D.Index), Natural (Address mod 256));
+         end if;
+      end if;
+      case D.Kind is
+         when No_Route_Datum =>
+            raise Lookup_Failure_Error with "no route to " & IPv4_To_String (Address);
+         when Direct =>
+            return Trie.Infos (D.Index);
+         when Pointer =>
+            raise Program_Error with "level-3 chunk points further down";
+      end case;
    end Lookup;
 
-   -- ========================================================================
-   --  Variant Implementations
-   -- ========================================================================
-
-   -- Original Luleå Algorithm (static, memory-efficient)
    package body Original_Lulea is
-      function Build_Trie (
-         Entries : Routing_Table)
-         return Lulea_Trie is
-      begin
-         -- Preprocess the routing table
-         declare
-            Preprocessed_Entries : Routing_Table := Preprocess_Routing_Table(Entries);
-         begin
-            -- Build the trie
-            return Build_Lulea_Trie(Preprocessed_Entries);
-         end;
-      end Build_Trie;
+      function Build_Trie (Entries : Routing_Table) return Lulea_Trie is
+        (Build_Lulea_Trie (Preprocess_Routing_Table (Entries)));
 
-      function Lookup (
-         Trie    : Lulea_Trie;
-         Address : IPv4_Address)
-         return Routing_Info is
-      begin
-         return Lulea_Algorithm.Lookup(Trie, Address);
-      end Lookup;
+      function Lookup (Trie : Lulea_Trie; Address : IPv4_Address) return Routing_Info is
+        (Lulea_Algorithm.Lookup (Trie, Address));
    end Original_Lulea;
 
-   -- Sundström's 2x Speedup variant (optimized for speed)
-   package body Sundstrom_Lulea is
-      function Build_Trie (
-         Entries : Routing_Table)
-         return Optimized_Lulea_Trie is
-      begin
-         -- Build the original trie
-         declare
-            Trie : Lulea_Trie := Original_Lulea.Build_Trie(Entries);
-         begin
-            return (Trie => Trie, Cache_Size => 1024, Cache => (others => (Next_Hop => 0, Interface => 0, Metric => 0)), Cache_Valid => (others => False));
-         end;
-      end Build_Trie;
+   --  ========================================================================
+   --  Structure access
+   --  ========================================================================
 
-      function Lookup (
-         Trie    : Optimized_Lulea_Trie;
-         Address : IPv4_Address)
-         return Routing_Info is
-      begin
-         -- Check the cache first
-         declare
-            Cache_Index : Integer := Integer(Address mod 1024);
-         begin
-            if Trie.Cache_Valid(Cache_Index) then
-               return Trie.Cache(Cache_Index);
-            else
-               -- Perform the lookup and cache the result
-               declare
-                  Result : Routing_Info := Original_Lulea.Lookup(Trie.Trie, Address);
-               begin
-                  Trie.Cache(Cache_Index) := Result;
-                  Trie.Cache_Valid(Cache_Index) := True;
-                  return Result;
-               end;
-            end if;
-         end;
-      end Lookup;
-   end Sundstrom_Lulea;
+   function Compute_Base_Index (Trie : Lulea_Trie; Group : Group_Index) return Natural is
+     (Trie.Bases (Group));
 
-   -- Hybrid Tree LPM variant (supports dynamic updates and IPv6)
-   package body Hybrid_Lulea is
-      function Build_Trie (
-         Entries : Routing_Table;
-         Enable_IPv6 : Boolean := False;
-         Enable_Dynamic_Updates : Boolean := False)
-         return Hybrid_Lulea_Trie is
-      begin
-         -- Build the original trie
-         declare
-            Trie : Lulea_Trie := Original_Lulea.Build_Trie(Entries);
-         begin
-            return (
-               Trie => Trie,
-               Supports_IPv6 => Enable_IPv6,
-               Dynamic_Updates_Enabled => Enable_Dynamic_Updates
-            );
-         end;
-      end Build_Trie;
+   function Compute_Offset (Trie : Lulea_Trie; Code_Word : Code_Word_Index) return Natural is
+     (Trie.Code_Words (Code_Word).Offset);
 
-      function Lookup (
-         Trie    : Hybrid_Lulea_Trie;
-         Address : IPv4_Address)
-         return Routing_Info is
-      begin
-         return Original_Lulea.Lookup(Trie.Trie, Address);
-      end Lookup;
+   function Compute_Maptable_Value (Trie : Lulea_Trie; Segment : Segment_Index) return Natural is
+     (Rows (Trie.Code_Words (Segment / 16).Value) (Segment mod 16));
 
-      -- Dynamic update: Add a new routing entry
-      procedure Add_Entry (
-         Trie    : in out Hybrid_Lulea_Trie;
-         Entry   : Routing_Entry) is
-      begin
-         if not Trie.Dynamic_Updates_Enabled then
-            raise Preprocessing_Error with "Dynamic updates are not enabled";
-         end if;
-         -- In a real implementation, this would rebuild the trie or update it incrementally
-         -- For simplicity, we just print a message
-         Put_Line("Adding entry: " & IPv4_To_String(Entry.Prefix.Address) & "/" & Entry.Prefix.Length'Image);
-      end Add_Entry;
-
-      -- Dynamic update: Remove a routing entry
-      procedure Remove_Entry (
-         Trie    : in out Hybrid_Lulea_Trie;
-         Prefix  : Prefix) is
-      begin
-         if not Trie.Dynamic_Updates_Enabled then
-            raise Preprocessing_Error with "Dynamic updates are not enabled";
-         end if;
-         -- In a real implementation, this would rebuild the trie or update it incrementally
-         -- For simplicity, we just print a message
-         Put_Line("Removing prefix: " & IPv4_To_String(Prefix.Address) & "/" & Prefix.Length'Image);
-      end Remove_Entry;
-   end Hybrid_Lulea;
-
-   -- Prints the Luleå Trie (for debugging)
-   procedure Print_Lulea_Trie (
-      Trie : Lulea_Trie) is
+   function Statistics (Trie : Lulea_Trie) return Chunk_Statistics is
+      S : Chunk_Statistics :=
+        (Level1_Heads => Natural (Trie.Data.Length), others => 0);
    begin
-      Put_Line("Luleå Trie:");
-      Put_Line("  Bit Vector: " & Trie.Bit_Vector'Length'Image & " bits");
-      Put_Line("  Base Indexes: " & Trie.Base_Indexes'Length'Image & " entries");
-      Put_Line("  Code Words: " & Trie.Code_Words'Length'Image & " entries");
-      Put_Line("  Maptable: " & Trie.Maptable'Length(1)'Image & "x" & Trie.Maptable'Length(2)'Image & " entries");
-      Put_Line("  Data: " & Trie.Data'Length'Image & " entries");
-      Put_Line("  Second Level: " & Trie.Second_Level'Length'Image & " chunks");
-      Put_Line("  Third Level: " & Trie.Third_Level'Length'Image & " chunks");
+      for C of Trie.Chunks loop
+         if C.Level = 2 then
+            S.Level2_Chunks := S.Level2_Chunks + 1;
+         else
+            S.Level3_Chunks := S.Level3_Chunks + 1;
+         end if;
+         case C.Kind is
+            when Sparse     => S.Sparse := S.Sparse + 1;
+            when Dense      => S.Dense := S.Dense + 1;
+            when Very_Dense => S.Very_Dense := S.Very_Dense + 1;
+         end case;
+      end loop;
+      return S;
+   end Statistics;
+
+   function Size_In_Bytes (Trie : Lulea_Trie) return Natural is
+      Total : Natural :=
+        4_096 * 2 + 1_024 * 2 + Natural (Trie.Data.Length) * 2 + Natural (Trie.Infos.Length) * 12;
+   begin
+      for C of Trie.Chunks loop
+         case C.Kind is
+            when Sparse     => Total := Total + C.Heads * 3;
+            when Dense      => Total := Total + 16 * 2 + C.Heads * 2;
+            when Very_Dense => Total := Total + 16 * 2 + 4 * 2 + C.Heads * 2;
+         end case;
+      end loop;
+      return Total;
+   end Size_In_Bytes;
+
+   --  ========================================================================
+   --  Output
+   --  ========================================================================
+
+   procedure Print_Route_Entry (Route : Route_Entry) is
+   begin
+      Ada.Text_IO.Put_Line
+        (IPv4_To_String (Route.Route_Prefix.Address) & "/" & Trim_Image (Natural (Route.Route_Prefix.Length))
+         & " -> next hop " & IPv4_To_String (Route.Info.Next_Hop)
+         & ", interface" & Route.Info.If_Index'Image
+         & ", metric" & Route.Info.Metric'Image);
+   end Print_Route_Entry;
+
+   procedure Print_Lulea_Trie (Trie : Lulea_Trie) is
+      S : constant Chunk_Statistics := Statistics (Trie);
+   begin
+      Ada.Text_IO.Put_Line ("Luleå trie:");
+      Ada.Text_IO.Put_Line ("  level 1: 4096 code words, 1024 base indexes," & S.Level1_Heads'Image & " heads");
+      Ada.Text_IO.Put_Line ("  maptable:" & Row_Count'Image & " rows x 16 entries");
+      Ada.Text_IO.Put_Line ("  level 2 chunks:" & S.Level2_Chunks'Image & ", level 3 chunks:" & S.Level3_Chunks'Image);
+      Ada.Text_IO.Put_Line ("  chunk kinds: sparse" & S.Sparse'Image & ", dense" & S.Dense'Image
+                            & ", very dense" & S.Very_Dense'Image);
+      Ada.Text_IO.Put_Line ("  distinct routing informations:" & Trie.Infos.Length'Image);
+      Ada.Text_IO.Put_Line ("  size:" & Size_In_Bytes (Trie)'Image & " bytes");
    end Print_Lulea_Trie;
 
 end Lulea_Algorithm;
