@@ -1,65 +1,31 @@
-# Makefile for Luleå Algorithm Ada Project
+# Makefile for the Luleå algorithm
 #
-# Author: Vibe Code (Mistral AI)
-# Date: 2025
-#
-# Description:
-# This Makefile provides targets for compiling and running the Luleå Algorithm
-# implementation and its test suite.
-#
-# Usage:
-# - make all: Compile everything
-# - make test: Compile and run tests
-# - make clean: Remove object and executable files
+#   make          build everything
+#   make test     unit tests (tests.adb)
+#   make check    randomised comparison with a brute-force longest prefix match
+#   make clean
 
-.PHONY: all test clean
+GNATMAKE = gnatmake
+FLAGS    = -gnat2022 -gnatwa -gnata -O2 -D obj -o
 
-# Compiler
-GNAT = gnatmake
+.PHONY: all test check clean
 
-# Directories
-OBJ_DIR = obj
-BIN_DIR = bin
-SRC_DIR = .
+all: bin/tests bin/check_lpm
 
-# Compiler flags
-GNAT_FLAGS = -gnatN -gnata -O2
+obj bin:
+	mkdir -p $@
 
-# Main executable (if applicable)
-MAIN_EXEC = $(BIN_DIR)/main
+bin/tests: tests.adb test_support.adb lulea_algorithm.adb lulea_algorithm-dynamic_lulea.adb | obj bin
+	$(GNATMAKE) $(FLAGS) $@ tests.adb
 
-# Test executable
-TEST_EXEC = $(BIN_DIR)/tests
+bin/check_lpm: check_lpm.adb test_support.adb lulea_algorithm.adb lulea_algorithm-dynamic_lulea.adb | obj bin
+	$(GNATMAKE) $(FLAGS) $@ check_lpm.adb
 
-# Source files
-ADS_FILES = lulea_algorithm.ads
-ADB_FILES = lulea_algorithm.adb tests.adb
+test: bin/tests
+	./bin/tests
 
-# Object files
-OBJ_FILES = $(patsubst %.adb,%.o,$(ADB_FILES))
+check: bin/check_lpm
+	./bin/check_lpm
 
-# Default target
-all: $(BIN_DIR)/lulea_algorithm $(TEST_EXEC)
-
-# Compile the Luleå Algorithm library
-$(BIN_DIR)/lulea_algorithm: lulea_algorithm.ads lulea_algorithm.adb
-	mkdir -p $(OBJ_DIR) $(BIN_DIR)
-	$(GNAT) $(GNAT_FLAGS) -o $(BIN_DIR)/lulea_algorithm lulea_algorithm.adb
-
-# Compile the test executable
-$(TEST_EXEC): tests.adb lulea_algorithm.ads lulea_algorithm.adb
-	mkdir -p $(OBJ_DIR) $(BIN_DIR)
-	$(GNAT) $(GNAT_FLAGS) -o $(TEST_EXEC) tests.adb
-
-# Run tests
-test: $(TEST_EXEC)
-	@echo "Running Luleå Algorithm Test Suite..."
-	@echo "========================================"
-	@$(TEST_EXEC)
-
-# Clean up
 clean:
-	rm -rf $(OBJ_DIR)/* $(BIN_DIR)/*
-
-# Phony targets
-.PHONY: all test clean
+	rm -rf obj bin *.ali *.o
