@@ -87,7 +87,7 @@ procedure Check_LPM is
       use Lulea_Algorithm.Dynamic_Lulea;
       Pool : constant Routing_Table := Random_Table (60);
       Live : Routing_Table (Pool'Range);
-      Has  : array (Pool'Range) of Boolean := (others => False);
+      Has  : array (Pool'Range) of Boolean := [others => False];
       D    : Dynamic_Trie := Build_Trie (Pool (1 .. 0));
 
       function Current return Routing_Table is

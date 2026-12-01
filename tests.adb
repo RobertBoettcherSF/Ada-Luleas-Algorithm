@@ -8,7 +8,7 @@
 --  Build and run: make test
 
 with Ada.Command_Line;
-with Ada.Exceptions;
+with Ada.Exceptions;    use Ada.Exceptions;
 with Ada.Text_IO;       use Ada.Text_IO;
 with Lulea_Algorithm;   use Lulea_Algorithm;
 with Lulea_Algorithm.Dynamic_Lulea;
@@ -31,23 +31,26 @@ procedure Tests is
 
    --  True when evaluating the lookup raises Lookup_Failure_Error.
    function Fails (T : Lulea_Trie; A : IPv4_Address) return Boolean is
-      R : constant Routing_Info := Lookup (T, A);
    begin
-      Check (R /= No_Route, "Lookup never returns the reserved No_Route info");
-      return False;
+      declare
+         R : constant Routing_Info := Lookup (T, A);
+      begin
+         Check (R /= No_Route, "Lookup never returns the reserved No_Route info");
+         return False;
+      end;
    exception
       when Lookup_Failure_Error =>
          return True;
    end Fails;
 
    --  True when Op raises the exception with identity Id.
-   function Raises (Op : not null access procedure; Id : Ada.Exceptions.Exception_Id) return Boolean is
+   function Raises (Op : not null access procedure; Id : Exception_Id) return Boolean is
    begin
       Op.all;
       return False;
    exception
       when E : others =>
-         return Ada.Exceptions.Exception_Identity (E) = Id;
+         return Exception_Identity (E) = Id;
    end Raises;
 
    function Img (N : Natural) return String is
@@ -176,7 +179,7 @@ procedure Tests is
             Want : constant Boolean := Contains (P1, P2.Address) or else Contains (P2, P1.Address);
          begin
             Check (Prefixes_Overlap (P1, P2) = Want, "Prefixes_Overlap vs containment");
-            Check (Prefixes_Overlap (P2, P1) = Want, "Prefixes_Overlap is symmetric");
+            Check (Prefixes_Overlap (P1 => P2, P2 => P1) = Want, "Prefixes_Overlap is symmetric");
          end;
       end loop;
    end Test_Overlap_And_Bits;
@@ -252,7 +255,7 @@ procedure Tests is
       Check (Total = 2 ** 32, Label & ": covers the whole address space");
    end Check_Complete_And_Disjoint;
 
-   Empty_Table : constant Routing_Table (1 .. 0) := (others => (Route_Prefix => (0, 0), Info => Info (0)));
+   Empty_Table : constant Routing_Table (1 .. 0) := [others => (Route_Prefix => (0, 0), Info => Info (0))];
 
    procedure Test_Preprocessing is
    begin
@@ -265,7 +268,7 @@ procedure Tests is
       end;
       declare
          T       : constant Routing_Table :=
-           Complete_Tree ((Entry_Of ("10.0.0.0", 8, 1), Entry_Of ("192.168.0.0", 16, 2)));
+           Complete_Tree ([Entry_Of ("10.0.0.0", 8, 1), Entry_Of ("192.168.0.0", 16, 2)]);
          Dummies : Natural := 0;
       begin
          Check_Complete_And_Disjoint (T, "Complete_Tree two routes");
@@ -280,7 +283,7 @@ procedure Tests is
       declare
          procedure Overlapping is
             T : constant Routing_Table :=
-              Complete_Tree ((Entry_Of ("10.0.0.0", 8, 1), Entry_Of ("10.1.0.0", 16, 2)));
+              Complete_Tree ([Entry_Of ("10.0.0.0", 8, 1), Entry_Of ("10.1.0.0", 16, 2)]);
          begin
             Check (T'Length = 0, "Complete_Tree accepted overlapping prefixes");
          end Overlapping;
@@ -328,27 +331,27 @@ procedure Tests is
    end Preprocess_Empty;
 
    procedure Build_Host_Bits is
-      T : constant Lulea_Trie := Original_Lulea.Build_Trie ((1 => Entry_Of ("192.168.1.1", 24, 1)));
+      T : constant Lulea_Trie := Original_Lulea.Build_Trie ([1 => Entry_Of ("192.168.1.1", 24, 1)]);
    begin
       Check (Size_In_Bytes (T) = 0, "accepted 192.168.1.1/24");
    end Build_Host_Bits;
 
    procedure Build_Duplicate is
       T : constant Lulea_Trie :=
-        Original_Lulea.Build_Trie ((Entry_Of ("10.0.0.0", 8, 1), Entry_Of ("10.0.0.0", 8, 2)));
+        Original_Lulea.Build_Trie ([Entry_Of ("10.0.0.0", 8, 1), Entry_Of ("10.0.0.0", 8, 2)]);
    begin
       Check (Size_In_Bytes (T) = 0, "accepted the same prefix twice");
    end Build_Duplicate;
 
    procedure Build_Reserved is
       T : constant Lulea_Trie :=
-        Original_Lulea.Build_Trie ((1 => (Route_Prefix => (0, 0), Info => No_Route)));
+        Original_Lulea.Build_Trie ([1 => (Route_Prefix => (0, 0), Info => No_Route)]);
    begin
       Check (Size_In_Bytes (T) = 0, "accepted a route carrying No_Route");
    end Build_Reserved;
 
    procedure Build_Not_Preprocessed is
-      T : constant Lulea_Trie := Build_Lulea_Trie ((1 => Entry_Of ("10.0.0.0", 8, 1)));
+      T : constant Lulea_Trie := Build_Lulea_Trie ([1 => Entry_Of ("10.0.0.0", 8, 1)]);
    begin
       Check (Size_In_Bytes (T) = 0, "accepted a table with gaps");
    end Build_Not_Preprocessed;
@@ -359,7 +362,7 @@ procedure Tests is
       --  A default route matches every address, including 255.255.255.255.
       declare
          T : constant Lulea_Trie :=
-           Build_Lulea_Trie (Preprocess_Routing_Table ((1 => Entry_Of ("0.0.0.0", 0, 7))));
+           Build_Lulea_Trie (Preprocess_Routing_Table ([1 => Entry_Of ("0.0.0.0", 0, 7)]));
       begin
          Check (Lookup (T, 0) = Info (7), "default route matches 0.0.0.0");
          Check (Lookup (T, 16#FFFFFFFF#) = Info (7), "default route matches 255.255.255.255");
@@ -368,7 +371,7 @@ procedure Tests is
       --  Without a default route, an uncovered address is a lookup failure.
       declare
          T : constant Lulea_Trie :=
-           Original_Lulea.Build_Trie ((Entry_Of ("10.0.0.0", 8, 1), Entry_Of ("192.168.1.0", 24, 2)));
+           Original_Lulea.Build_Trie ([Entry_Of ("10.0.0.0", 8, 1), Entry_Of ("192.168.1.0", 24, 2)]);
       begin
          Check (Lookup (T, String_To_IPv4 ("10.200.3.4")) = Info (1), "inside 10/8");
          Check (Lookup (T, String_To_IPv4 ("192.168.1.77")) = Info (2), "inside 192.168.1/24");
@@ -383,8 +386,8 @@ procedure Tests is
       --  Nested prefixes across all three levels.
       declare
          T : constant Lulea_Trie := Original_Lulea.Build_Trie
-           ((Entry_Of ("0.0.0.0", 0, 1), Entry_Of ("10.0.0.0", 8, 2), Entry_Of ("10.1.0.0", 16, 3),
-             Entry_Of ("10.1.2.0", 24, 4), Entry_Of ("10.1.2.128", 25, 5), Entry_Of ("10.1.2.200", 32, 6)));
+           ([Entry_Of ("0.0.0.0", 0, 1), Entry_Of ("10.0.0.0", 8, 2), Entry_Of ("10.1.0.0", 16, 3),
+             Entry_Of ("10.1.2.0", 24, 4), Entry_Of ("10.1.2.128", 25, 5), Entry_Of ("10.1.2.200", 32, 6)]);
       begin
          Check (Lookup (T, String_To_IPv4 ("9.9.9.9")) = Info (1), "default");
          Check (Lookup (T, String_To_IPv4 ("10.9.9.9")) = Info (2), "/8");
@@ -418,16 +421,25 @@ procedure Tests is
       --  Degermark et al.: 677 complete-tree bit masks of 16 bits, plus the all-zero mask.
       Check (Maptable_Row_Count = 678, "maptable has 678 rows");
 
-      --  Two /25s in one /24: two heads in a level-3 chunk, so a sparse chunk.
+      --  Two /25s in one /24: a level-3 chunk with two heads (sparse). Its level-2 chunk has the
+      --  /25 pair's pointer plus the dummy leaves that complete the tree around it:
+      --  keys 0 1 2 4 8 16 32 64 128, nine heads, so it is dense.
       declare
          T : constant Lulea_Trie :=
-           Original_Lulea.Build_Trie ((Entry_Of ("10.0.0.0", 25, 1), Entry_Of ("10.0.0.128", 25, 2)));
+           Original_Lulea.Build_Trie ([Entry_Of ("10.0.0.0", 25, 1), Entry_Of ("10.0.0.128", 25, 2)]);
          S : constant Chunk_Statistics := Statistics (T);
       begin
-         Check (S.Sparse = 2 and then S.Dense = 0 and then S.Very_Dense = 0,
-                "two /25s: a sparse level-2 chunk and a sparse level-3 chunk");
+         Check (S.Level2_Chunks = 1 and then S.Level3_Chunks = 1, "one level-2 and one level-3 chunk");
+         Check (S.Sparse = 1 and then S.Dense = 1 and then S.Very_Dense = 0,
+                "level-3 chunk with 2 heads is sparse, level-2 chunk with 9 heads is dense");
          Check (Lookup (T, String_To_IPv4 ("10.0.0.1")) = Info (1), "sparse chunk, first half");
          Check (Lookup (T, String_To_IPv4 ("10.0.0.200")) = Info (2), "sparse chunk, second half");
+         Check (Fails (T, String_To_IPv4 ("10.0.1.0")), "dense chunk: gap after the /25 pair");
+         --  The positions of the heads themselves (a sparse lookup must accept an equal key).
+         Check (Lookup (T, String_To_IPv4 ("10.0.0.0")) = Info (1), "sparse chunk, head at key 0");
+         Check (Lookup (T, String_To_IPv4 ("10.0.0.127")) = Info (1), "sparse chunk, key before the second head");
+         Check (Lookup (T, String_To_IPv4 ("10.0.0.128")) = Info (2), "sparse chunk, head at key 128");
+         Check (Lookup (T, String_To_IPv4 ("10.0.0.255")) = Info (2), "sparse chunk, last key");
       end;
 
       for I in Dense_Routes'Range loop
@@ -462,7 +474,7 @@ procedure Tests is
       --  segments 0, 1, 2, 4, 8, 16, 32, 64, ... (segment = top 16 bits of the address).
       declare
          T : constant Lulea_Trie :=
-           Original_Lulea.Build_Trie ((Entry_Of ("0.0.0.0", 0, 1), Entry_Of ("0.1.0.0", 16, 2)));
+           Original_Lulea.Build_Trie ([Entry_Of ("0.0.0.0", 0, 1), Entry_Of ("0.1.0.0", 16, 2)]);
       begin
          Check (Compute_Base_Index (T, 0) = 0, "base index of group 0 is 0");
          Check (Compute_Base_Index (T, 1) = 7, "7 heads (segments 0 1 2 4 8 16 32) before group 1");
@@ -531,6 +543,6 @@ begin
    end if;
 exception
    when E : others =>
-      Put_Line ("UNEXPECTED EXCEPTION: " & Ada.Exceptions.Exception_Information (E));
+      Put_Line ("UNEXPECTED EXCEPTION: " & Exception_Information (E));
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
 end Tests;

@@ -1,198 +1,89 @@
 # Ada-Luleas-Algorithm
 
-Ada implementation of the **Luleå Algorithm** for efficient IPv4 routing table lookups.
+The **Luleå algorithm** for longest prefix matching (LPM) of IPv4 addresses, in Ada 2022.
+It follows Degermark, Brodnik, Carlsson and Pink, *Small Forwarding Tables for Fast Routing
+Lookups* (SIGCOMM 1997): a compressed three-level trie that keeps a whole routing table in a few
+bytes per entry.
 
----
+## How it works
 
-## Project Overview
+1. **Preprocessing** (`Preprocess_Routing_Table`). A longer prefix that overlaps a shorter one
+   splits the shorter one into the pieces it does not cover (`Split_Prefix`). The prefix tree is then
+   completed with dummy entries (`Info = No_Route`) for address ranges without a route
+   (`Complete_Tree`). The result is sorted, disjoint and covers all 2^32 addresses.
+2. **Level 1** (prefix lengths 0 to 16). One bit per 16-bit segment of the address (65,536 bits); a
+   bit is set where a leaf of the completed tree starts (a *head*). Only the heads are stored, one
+   datum each: routing information, "no route", or a pointer to a level-2 chunk.
+   The bit vector is compressed into 4,096 **code words** (10-bit maptable row, 6-bit offset) plus a
+   **base index** per 64 bits. The datum index of a segment is
+   `base index + code word offset + maptable value - 1`.
+3. **Maptable.** Leaves of a complete binary tree can only produce 677 different 16-bit masks, plus
+   the all-zero mask: 678 rows of 16 prefix counts, built when the package is elaborated.
+4. **Levels 2 and 3** (lengths 17 to 24 and 25 to 32). Chunks of 256 entries for 8 more bits:
+   *sparse* (up to 8 heads, positions listed), *dense* (9 to 63 heads, 16 code words) or *very dense*
+   (more, with base indexes). The paper allows 64 heads for a dense chunk; a 6-bit offset reaches 63,
+   so the boundary here is 63.
+5. **Lookup.** At most three steps, each a few array reads; `Lookup_Failure_Error` when the datum
+   says "no route".
 
-This project implements the **Luleå Algorithm**, a technique for storing and searching internet routing tables efficiently. The algorithm was designed by Degermark et al. (1997) at Luleå University of Technology and is optimized for **longest prefix matching (LPM)** in IPv4 routing tables.
+## Use
 
-### Key Features
-- **Memory Efficiency**: Uses ~4-5 bytes per entry for large routing tables, allowing the entire data structure to fit into the processor's cache.
-- **Fast Lookups**: Performs prefix matching in constant time using a compressed 3-level trie structure.
-- **Static Structure**: The original algorithm is static (cannot be easily modified), but this implementation includes a **Hybrid Tree LPM** variant that supports dynamic updates.
-
-### Implemented Variants
-1. **Original Luleå Algorithm**: Static, memory-efficient, no dynamic updates.
-2. **Sundström's 2x Speedup**: Optimized version with caching for faster lookups.
-3. **Hybrid Tree LPM**: Supports dynamic updates and IPv6 (experimental).
-
----
-
-## Features
-
-### Core Functionality
-- **Preprocessing**: Splits overlapping prefixes and completes the prefix tree to ensure correctness.
-- **Trie Construction**: Builds a 3-level compressed trie for efficient lookups:
-  - **Level 1**: Handles the first 16 bits of the IPv4 address.
-  - **Level 2**: Handles bits 17-24 (8 bits).
-  - **Level 3**: Handles bits 25-32 (8 bits).
-- **Lookup**: Performs longest prefix matching (LPM) for any IPv4 address.
-
-### Data Structures
-- **Bit Vector**: 65,536 bits (1 bit per 16-bit prefix).
-- **Base Indexes**: For every 64-bit subsequence in the bit vector.
-- **Code Words**: 16-bit values (10-bit value + 6-bit offset).
-- **Maptable**: 678 × 16 entries for 16-bit bitmask combinations.
-- **Chunks**: For Levels 2 and 3 (8-bit prefix matching).
-
-### Edge Cases Handled
-- Empty routing tables.
-- Overlapping prefixes (automatically split).
-- Incomplete prefix trees (completed with dummy entries).
-- Invalid inputs (e.g., invalid IPv4 addresses, prefix lengths > 32).
-
----
-
-## Testing
-
-### Test Philosophy
-The test suite is designed under the **pessimistic assumption that the code is broken**. Each test aims to disprove this assumption by verifying correct behavior. A test **PASSes** when it disproves the assumption (i.e., the code works as expected).
-
-### Test Categories
-The test suite includes **13+ tests** covering the following categories:
-
-1. **Functional Correctness**
-   - IPv4 address conversion (string ↔ integer).
-   - Prefix validation and overlap detection.
-   - Bit extraction and manipulation.
-   - Routing table preprocessing (splitting, completion).
-
-2. **Error Handling**
-   - Empty routing tables.
-   - Invalid inputs (e.g., invalid IPv4 strings, prefix lengths > 32).
-   - Lookup failures (no matching prefix).
-
-3. **Edge Cases**
-   - Single-entry routing tables.
-   - Identical prefixes.
-   - Boundary addresses (0.0.0.0, 255.255.255.255).
-
-4. **Performance and Scalability**
-   - Building tries with 100+ entries.
-   - Multiple lookups on large routing tables.
-
-5. **Variant-Specific Tests**
-   - Original Luleå Algorithm.
-   - Sundström's 2x Speedup (caching).
-   - Hybrid Tree LPM (dynamic updates).
-
-### Why These Tests Matter
-- **Verification**: Ensures the code matches the algorithm's specifications (e.g., correct prefix matching, efficient lookups).
-- **Validation**: Confirms the code meets its intended use (e.g., handling real-world routing tables, edge cases).
-- **Reliability**: Proves the code works despite initial pessimistic assumptions, increasing confidence in its correctness.
-- **Safety**: Validates error handling for critical systems (e.g., networking infrastructure).
-
-### Test Execution
-To run the test suite:
-```bash
-make test
-```
-
-Output will show **PASS/FAIL** for each assertion. Example:
-```
-========================================
-TEST - IPv4 Address Conversion
-========================================
-  1.1 Assert IPv4_To_String(0) = " 0. 0. 0. 0"
-     PASS - IPv4_To_String(0) = " 0. 0. 0. 0"
-  1.2 Assert IPv4_To_String(2**32-1) = "255.255.255.255"
-     PASS - IPv4_To_String(2**32-1) = "255.255.255.255"
-```
-
----
-
-## Usage
-
-### Compilation
-
-#### Using `gnatmake`
-Compile the library and tests:
-```bash
-gnatmake -P lulea_algorithm.gpr
-```
-
-#### Using `make`
-Compile everything (library + tests):
-```bash
-make all
-```
-
-Compile and run tests:
-```bash
-make test
-```
-
-Clean object and executable files:
-```bash
-make clean
-```
-
-### Execution
-
-#### Run Tests
-```bash
-make test
-```
-or
-```bash
-./bin/tests
-```
-
-#### Example Usage (Ada Code)
 ```ada
 with Lulea_Algorithm; use Lulea_Algorithm;
 
-procedure Example is
-   -- Define a routing table
-   Routing_Table : Lulea_Algorithm.Routing_Table := (
-      (Prefix => (Address => String_To_IPv4("192.168.0.0"), Length => 16), Info => (Next_Hop => String_To_IPv4("10.0.0.1"), Interface => 0, Metric => 1)),
-      (Prefix => (Address => String_To_IPv4("192.168.1.0"), Length => 24), Info => (Next_Hop => String_To_IPv4("10.0.0.2"), Interface => 1, Metric => 2))
-   );
+Table : constant Routing_Table :=
+  [(Route_Prefix => (String_To_IPv4 ("10.0.0.0"), 8),
+    Info         => (Next_Hop => String_To_IPv4 ("192.168.0.1"), If_Index => 1, Metric => 10)),
+   (Route_Prefix => (String_To_IPv4 ("10.1.0.0"), 16),
+    Info         => (Next_Hop => String_To_IPv4 ("192.168.0.2"), If_Index => 2, Metric => 5))];
 
-   -- Build the trie
-   Trie : Lulea_Trie := Original_Lulea.Build_Trie(Routing_Table);
-
-   -- Lookup an address
-   Address : IPv4_Address := String_To_IPv4("192.168.1.1");
-   Result : Routing_Info := Original_Lulea.Lookup(Trie, Address);
-begin
-   null;
-end Example;
+Trie : constant Lulea_Trie := Original_Lulea.Build_Trie (Table);
+Hop  : constant Routing_Info := Lookup (Trie, String_To_IPv4 ("10.1.2.3"));   --  interface 2
 ```
 
-### Input/Output Format
-- **IPv4 Addresses**: Represented as 32-bit unsigned integers (`IPv4_Address` type).
-- **Prefixes**: Combines an IPv4 address with a length (0-32 bits).
-- **Routing Info**: Includes next hop (IPv4 address), interface (integer), and metric (integer).
+* `Original_Lulea.Build_Trie` preprocesses and builds; `Build_Lulea_Trie` takes a table that
+  `Preprocess_Routing_Table` already returned.
+* Errors: `Invalid_Prefix_Error` (address bits set below the prefix length), `Invalid_Address_Error`
+  (bad dotted decimal), `Empty_Routing_Table_Error`, `Preprocessing_Error` (a prefix given twice, or a
+  route carrying the reserved `No_Route` information), `Lookup_Failure_Error`.
+* `Lulea_Algorithm.Dynamic_Lulea` adds `Add_Entry` and `Remove_Entry`. The trie is static, so each
+  change rebuilds it from the current routes.
+* `Statistics`, `Size_In_Bytes` and `Print_Lulea_Trie` describe a built trie;
+  `Compute_Base_Index`, `Compute_Offset` and `Compute_Maptable_Value` expose one step each of the
+  level-1 arithmetic.
 
----
-
-## File Structure
+## Build and test
 
 ```
-RobertBoettcherSF__Ada-Luleas-Algorithm/
-├── lulea_algorithm.ads      # Package specification (types, exceptions, declarations)
-├── lulea_algorithm.adb      # Package body (implementations)
-├── lulea_algorithm.gpr      # GNAT Project File
-├── tests.adb                # Test suite (13+ tests)
-├── Makefile                 # Compilation and testing
-├── bin/                     # Executables
-├── obj/                     # Object files
-└── README.md                # Documentation
+make test     # tests.adb: unit tests with hand-computed expectations
+make check    # check_lpm.adb: 400 random tables against a brute-force LPM, fixed seed
 ```
 
----
+Everything builds with `gnatmake -gnat2022 -gnatwa -gnata` and no warnings. Both programs exit
+with status 1 when a check fails.
 
-## References
+* `tests.adb`: 32,348 checks: conversion, validation, overlap, bit extraction, `Split_Prefix`,
+  completeness and LPM-equivalence of the preprocessed table, hand-written tables on all three levels
+  and at range boundaries, the 678-row maptable, sparse/dense/very dense chunks, the arithmetic of the
+  helper functions, and dynamic updates.
+* `check_lpm.adb` (seed 1997_08_01): 400 random tables of up to 150 routes, clustered in a few /16s
+  with bursts of consecutive /32s so that all chunk kinds occur. Every route's first and last address
+  and their neighbours are probed, plus 1,500 random addresses per table, through both build paths
+  (1.6 million lookups, 48 % without a route). Each answer must equal the brute-force answer, and the
+  lookup must fail exactly when no prefix matches. It also replays random add/remove sequences
+  against the dynamic table.
+* The checks were mutation-tested: breaking one line of `Lookup`, `Split_Prefix` or the gap fill makes
+  them fail.
 
-- [Luleå Algorithm - Wikipedia](https://en.wikipedia.org/wiki/Lule%C3%A5_algorithm)
-- Degermark, M., Brodnik, A., Carlsson, S., Pink, S. (1997). *Small forwarding tables for fast routing lookups*. ACM SIGCOMM.
-- Sundström, M. (2007). *Time and Space Efficient Algorithms for Packet Classification and Forwarding* (PhD Thesis). Luleå University of Technology.
+## Limits
 
----
+* A routing table change needs a rebuild (the Luleå trie is static). Preprocessing is
+  O(n log n) plus vector moves; lookups are constant time.
+* The incremental structures of Sundström's thesis (XTC, Hybrid Tree LPM, IPv6) are not implemented.
+* Prefix lengths 0 to 32 only; IPv4 only.
+* `No_Route` (`Next_Hop = 0, If_Index = -1, Metric = -1`) marks gaps and cannot be used by a route.
+* `Size_In_Bytes` counts the paper's layout (16-bit entries); the in-memory Ada records are larger.
 
 ## License
 
-This project is licensed under the terms of the **MIT License**.
+See `LICENSE`.
